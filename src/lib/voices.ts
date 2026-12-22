@@ -87,15 +87,15 @@ export const PIPER_VOICES: PiperVoice[] = [
   { id: 'en_US-danny-low', name: 'Danny', lang: 'en', size: '60 Mo', gender: 'm', age: 'young', style: 'robotic' },
 ];
 
-/** Voix du narrateur des indications (scènes, plans, transitions). */
+/** Voix du narrateur des indications (scènes, plans, transitions) : Siwis léger en français. */
 export const DEFAULT_VOICE: Record<'fr' | 'en', string> = {
-  fr: 'fr_FR-siwis-medium',
+  fr: 'fr_FR-siwis-low',
   en: 'en_US-lessac-medium',
 };
 
-/** Voix du narrateur des actions : voix d'homme posée, moins expressive qu'un personnage. */
+/** Voix du narrateur des actions : Siwis (voix naturelle) en français. */
 export const DEFAULT_ACTION_VOICE: Record<'fr' | 'en', string> = {
-  fr: 'fr_FR-upmc-medium-pierre',
+  fr: 'fr_FR-siwis-medium',
   en: 'en_US-ryan-medium',
 };
 
@@ -105,6 +105,18 @@ export function defaultVoiceFor(speaker: string, lang: 'fr' | 'en'): string {
 
 export function voicesForLanguage(lang: 'fr' | 'en'): PiperVoice[] {
   return PIPER_VOICES.filter((v) => v.lang === lang);
+}
+
+/** Voix « naturelles organiques » : styles très naturel et naturel. */
+export function isNaturalVoice(v: PiperVoice): boolean {
+  return v.style === 'veryNatural' || v.style === 'natural';
+}
+
+/** Voix naturelles d'une langue (toutes les voix si aucune n'est classée naturelle). */
+function naturalVoices(lang: 'fr' | 'en'): PiperVoice[] {
+  const pool = voicesForLanguage(lang);
+  const natural = pool.filter(isNaturalVoice);
+  return natural.length > 0 ? natural : pool;
 }
 
 export function voiceById(id: string): PiperVoice | undefined {
@@ -151,7 +163,8 @@ export function filterVoices(voices: PiperVoice[], filters: VoiceFilters): Piper
 /**
  * Attribue une voix à chaque locuteur :
  * - le narrateur prend la voix par défaut de la langue ;
- * - un personnage dont le genre est connu prend une voix de ce genre ;
+ * - un personnage reçoit par défaut une voix naturelle (organique), de son genre
+ *   si le genre est connu ;
  * - sinon, les voix restantes sont distribuées dans l'ordre.
  * S'il y a plus de locuteurs que de voix, les voix sont recyclées.
  */
@@ -189,8 +202,9 @@ export function autoAssign(
       continue;
     }
     const gender = genders[speaker];
-    const candidates = gender ? pool.filter((v) => v.gender === gender) : pool;
-    const v = pick(candidates.length > 0 ? candidates : pool);
+    const natural = naturalVoices(lang);
+    const byGender = gender ? natural.filter((v) => v.gender === gender) : natural;
+    const v = pick(byGender.length > 0 ? byGender : natural);
     result[speaker] = gender ? { voiceId: v.id, gender } : { voiceId: v.id };
   }
   return result;
@@ -205,8 +219,9 @@ export function pickVoiceFor(
 ): PiperVoice | null {
   const pool = voicesForLanguage(lang);
   if (pool.length === 0) return null;
-  const candidates = gender ? pool.filter((v) => v.gender === gender) : pool;
-  const options = candidates.length > 0 ? candidates : pool;
+  const natural = naturalVoices(lang);
+  const byGender = gender ? natural.filter((v) => v.gender === gender) : natural;
+  const options = byGender.length > 0 ? byGender : natural;
 
   const usedByOthers = new Map<string, number>();
   for (const [name, slot] of Object.entries(assignments)) {

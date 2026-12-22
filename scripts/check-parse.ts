@@ -270,11 +270,28 @@ const assign = autoAssign(speakers, 'fr');
 check('narrateur et premier personnage ont des voix différentes', assign[NARRATOR].voiceId !== assign[parsed.characters[0]].voiceId);
 const assign2 = autoAssign([NARRATOR, NARRATOR_ACTIONS, ...parsed.characters], 'fr', { CHRIS: 'm', SOLEIL: 'f' });
 check('deux voix de narrateur différentes', assign2[NARRATOR].voiceId !== assign2[NARRATOR_ACTIONS].voiceId);
-check('narrateur des indications = voix actuelle (Siwis)', assign2[NARRATOR].voiceId === 'fr_FR-siwis-medium');
+check('narrateur des indications = Siwis léger par défaut', assign2[NARRATOR].voiceId === 'fr_FR-siwis-low');
+check('narrateur des actions = Siwis par défaut', assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-siwis-medium');
 check(
-  'narrateur des actions = voix d’homme posée (Pierre)',
-  voiceById(assign2[NARRATOR_ACTIONS].voiceId)?.gender === 'm' &&
-    assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-upmc-medium-pierre',
+  'personnages : voix naturelles organiques par défaut',
+  parsed.characters.every((c) => {
+    const style = voiceById(assign2[c].voiceId)?.style;
+    return style === 'veryNatural' || style === 'natural';
+  }),
+);
+check(
+  'personnages : aucune voix robotique par défaut',
+  parsed.characters.every((c) => {
+    const style = voiceById(assign2[c].voiceId)?.style;
+    return style !== 'robotic' && style !== 'veryRobotic';
+  }),
+);
+check(
+  'personnages en anglais : voix naturelles par défaut',
+  parsed.characters.every((c) => {
+    const style = voiceById(autoAssign([NARRATOR, NARRATOR_ACTIONS, c], 'en', { [c]: 'f' })[c].voiceId)?.style;
+    return style === 'veryNatural' || style === 'natural';
+  }),
 );
 check(
   'aucun personnage ne prend les voix des narrateurs',
@@ -284,7 +301,7 @@ check(
   'narrateur des actions en anglais = voix d’homme',
   voiceById(autoAssign([NARRATOR, NARRATOR_ACTIONS], 'en')[NARRATOR_ACTIONS].voiceId)?.gender === 'm',
 );
-check('les 6 premiers locuteurs ont 6 voix distinctes', new Set(speakers.slice(0, 6).map((s) => assign[s].voiceId)).size === 6);
+check('les 5 premiers locuteurs ont 5 voix distinctes', new Set(speakers.slice(0, 5).map((s) => assign[s].voiceId)).size === 5);
 check('personnages en surnombre -> voix recyclée', typeof assign[speakers[7]]?.voiceId === 'string');
 check('tous les personnages ont une voix', parsed.characters.every((c) => !!assign[c]));
 check('voix attribuées en français', Object.values(assign).every((a) => a.voiceId.startsWith('fr_')));
@@ -403,7 +420,7 @@ check(
 check('pendant la lecture : dernière réplique → aucune voix à préparer', upcomingVoiceIds(preloadCues, 4, preloadMap, 'fr', 3).length === 0);
 check(
   'voix par défaut si un locuteur n’a pas de voix attribuée',
-  preloadVoiceIds([preloadCues[2]], {}, 'fr', 3).join(',') === 'fr_FR-siwis-medium',
+  preloadVoiceIds([preloadCues[2]], {}, 'fr', 3).join(',') === 'fr_FR-siwis-low',
 );
 check(
   'préchargement limité aux quelques répliques qui suivent',
