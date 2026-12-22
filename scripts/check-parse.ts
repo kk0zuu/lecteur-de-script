@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { groupItemsIntoLines, type ExtractedPage, type TextItemLike } from '../src/lib/pdfLines';
-import { parseScript, NARRATOR, NARRATOR_ACTIONS } from '../src/lib/parse';
+import { parseScript, isPageNumberText, NARRATOR, NARRATOR_ACTIONS } from '../src/lib/parse';
 import { detectLanguage } from '../src/lib/language';
 import {
   autoAssign,
@@ -205,6 +205,60 @@ check('générique centré muet (page de titre)', parsed.cues.slice(0, 3).every(
 check("première réplique lue = CHRIS, pas le générique", parsed.cues.find((c) => !c.muted)?.speaker === 'CHRIS');
 check('Alter Chris (ÉTOILE) muet (en-tête centré)', parsed.cues.some((c) => c.kind === 'title' && c.text === 'Alter Chris (ÉTOILE)'));
 check('pas de numéro de page dans les répliques', !parsed.cues.some((c) => /^\d+\.?$/.test(c.text)));
+
+// Numéros de page : reconnus en haut ou en bas, à gauche ou à droite.
+const pageWithNumbers = (
+  lines: Array<{ text: string; x0: number; x1: number; y: number; size?: number }>,
+  page = 1,
+) => ({
+  page,
+  width: 612,
+  height: 792,
+  lines: lines.map((l) => ({ size: 12, ...l })),
+});
+const numBase = [
+  { text: 'Il marche dans la rue.', x0: 108, x1: 320, y: 650 },
+  { text: 'Il s’arrête devant la porte.', x0: 108, x1: 340, y: 636 },
+];
+const topRightNum = parseScript([
+  pageWithNumbers([...numBase, { text: '1.', x0: 480, x1: 494, y: 750 }]),
+  pageWithNumbers([...numBase, { text: '2.', x0: 480, x1: 494, y: 750 }], 2),
+]);
+check(
+  'numéro de page en haut à droite muet (1., 2.)',
+  topRightNum.cues.length === 1 &&
+    topRightNum.cues[0].text ===
+      'Il marche dans la rue. Il s’arrête devant la porte. Il marche dans la rue. Il s’arrête devant la porte.',
+);
+check('numéro de page en haut à droite absent des répliques', !topRightNum.cues.some((c) => c.text.trim() === '1.' || c.text.trim() === '2.'));
+const bottomLeftNum = parseScript([pageWithNumbers([...numBase, { text: '3', x0: 72, x1: 82, y: 40 }], 3)]);
+const bottomRightNum = parseScript([pageWithNumbers([...numBase, { text: '- 4 -', x0: 500, x1: 540, y: 38 }], 4)]);
+const topLeftNum = parseScript([pageWithNumbers([...numBase, { text: '5.', x0: 72, x1: 88, y: 756 }], 5)]);
+check('numéro de page en bas à gauche muet', bottomLeftNum.cues.length === 1 && !bottomLeftNum.cues[0].text.includes('3'));
+check('numéro de page en bas à droite muet', bottomRightNum.cues.length === 1 && !bottomRightNum.cues[0].text.includes('4'));
+check('numéro de page en haut à gauche muet', topLeftNum.cues.length === 1 && !topLeftNum.cues[0].text.includes('5'));
+const midNumber = parseScript([
+  pageWithNumbers([
+    { text: 'Il compte :', x0: 108, x1: 200, y: 420 },
+    { text: '42', x0: 108, x1: 122, y: 406 },
+  ]),
+]);
+check(
+  'un nombre dans le corps du texte n’est pas pris pour une page',
+  midNumber.cues.some((c) => c.text.includes('42')),
+);
+const topScene = parseScript([
+  pageWithNumbers([
+    { text: 'INT. HALL - JOUR', x0: 108, x1: 280, y: 750 },
+    { text: 'Il entre.', x0: 108, x1: 180, y: 700 },
+  ]),
+]);
+check('une scène en haut de page n’est pas muette', topScene.cues[0]?.kind === 'scene' && topScene.cues[0]?.text === 'INT. HALL - JOUR');
+check(
+  'isPageNumberText : motifs reconnus',
+  ['1.', '12', '- 7 -', 'Page 3', '3 / 12'].every((t) => isPageNumberText(t)) &&
+    ['INT. HALL', '42 ans', '1998', 'FIN'].every((t) => !isPageNumberText(t)),
+);
 check('narrateur des actions présent', parsed.cues.some((c) => c.speaker === NARRATOR_ACTIONS && c.kind === 'narration' && !c.muted));
 check('narrateur des indications présent', parsed.cues.some((c) => c.speaker === NARRATOR && !c.muted));
 check('la première scène vient après la première réplique', parsed.cues.findIndex((c) => c.kind === 'scene') > parsed.cues.findIndex((c) => c.kind === 'dialogue'));

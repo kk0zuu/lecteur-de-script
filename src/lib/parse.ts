@@ -53,6 +53,27 @@ function isPlanLine(text: string): boolean {
   return letters.length >= 3 && letters === letters.toLocaleUpperCase('fr');
 }
 
+/**
+ * Vrai si la ligne est un numéro de page seul : « 3. », « 3 », « - 3 - »,
+ * « Page 3 », « 3 / 12 ». Le nombre seul doit tenir sur 1 à 3 chiffres.
+ */
+export function isPageNumberText(text: string): boolean {
+  const t = text.trim();
+  if (!t || t.length > 12) return false;
+  return (
+    /^[-–—]?\s*\d{1,3}\s*[.\-–—]?$/.test(t) ||
+    /^page\s+\d{1,3}\s*[.\-–—]?$/i.test(t) ||
+    /^\d{1,3}\s*\/\s*\d{1,3}$/.test(t)
+  );
+}
+
+/** Le numéro de page est dans la marge haute ou basse de la page, pas dans le texte. */
+function isPageNumberLine(text: string, y: number, height: number, size: number): boolean {
+  if (size >= 16) return false;
+  const nearEdge = y >= height * 0.82 || y <= height * 0.18;
+  return nearEdge && isPageNumberText(text);
+}
+
 function baseName(label: string): string {
   const b = stripParens(label).replace(/\s+/g, ' ').trim();
   return b || label.trim();
@@ -70,8 +91,8 @@ export function parseScript(pages: ExtractedPage[]): ParsedScript {
     for (const l of p.lines) {
       const text = l.text.trim();
       if (!text) continue;
-      const isPageNumber = /^\d{1,3}\s*\.?$/.test(text) && l.y < p.height * 0.14 && l.size < 14;
-      if (isPageNumber) continue;
+      // Numéro de page (en haut à droite, en bas à gauche… peu importe le côté) : muet.
+      if (isPageNumberLine(text, l.y, p.height, l.size)) continue;
       all.push({ text, x0: l.x0, x1: l.x1, page: p.page, pageWidth: p.width, height: p.height, offset: 0 });
     }
   }
