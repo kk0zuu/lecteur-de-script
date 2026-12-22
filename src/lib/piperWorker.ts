@@ -31,6 +31,7 @@ type PredictMsg = {
 type InMsg =
   | { id: number; type: 'stored' }
   | { id: number; type: 'download'; voiceId: string }
+  | { id: number; type: 'preload'; voiceId: string }
   | PredictMsg
   | { id: number; type: 'focus'; token: number };
 
@@ -287,6 +288,8 @@ async function synthesize(voiceId: string, text: string, onProgress?: (p: Progre
 
 const queue: InMsg[] = [];
 let draining = false;
+/** Chaîne des préchargements en arrière-plan (hors file de lecture). */
+let preloadChain: Promise<void> = Promise.resolve();
 /** Jeton de la lecture en cours : seules ses demandes restent dans la file. */
 let focusToken = 0;
 
@@ -319,6 +322,14 @@ async function handle(msg: Exclude<InMsg, { type: 'focus' }>): Promise<void> {
       if (!stored.includes(modelId)) {
         await tts.download(modelId as tts.VoiceId, throttledProgress(id));
       }
+      ctx.postMessage({ id, ok: true });
+      return;
+    }
+    if (msg.type === 'preload') {
+      // Prépare la voix en arrière-plan : téléchargement si besoin + modèle
+      // chargé en mémoire, pour que la synthèse soit immédiate le moment venu.
+      const { modelId } = voiceModel(msg.voiceId);
+      await getModel(modelId, throttledProgress(id));
       ctx.postMessage({ id, ok: true });
       return;
     }
@@ -364,6 +375,12 @@ ctx.onmessage = (event) => {
       else queue[write++] = queued;
     }
     queue.length = write;
+    return;
+  }
+  if (msg.type === 'preload') {
+    // Hors file d'attente : le préchargement ne bloque jamais la lecture.
+    // Les préchargements passent l'un après l'autre (un seul modèle préparé à la fois).
+    preloadChain = preloadChain.then(() => handle(msg)).catch(() => undefined);
     return;
   }
   queue.push(msg);

@@ -88,6 +88,14 @@ class PiperClient {
   }
 
   /**
+   * Prépare une voix en arrière-plan (téléchargement + modèle en mémoire).
+   * Ne passe pas par la file d'attente : ne retarde jamais la lecture.
+   */
+  async preload(voiceId: string, onProgress?: (p: DownloadProgress) => void): Promise<void> {
+    await this.send({ type: 'preload', voiceId }, onProgress);
+  }
+
+  /**
    * Indique au worker la lecture en cours : les préparations d'avance de
    * l'ancienne lecture sont abandonnées, la nouvelle demande passe en premier.
    */

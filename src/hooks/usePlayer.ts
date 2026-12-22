@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Cue } from '../lib/types';
 import { clamp, splitForSpeech, toSpeakable } from '../lib/speech';
 import { defaultVoiceFor, voiceName, type VoiceSlot } from '../lib/voices';
+import { preloadVoiceIds, upcomingVoiceIds } from '../lib/preload';
 import { piper } from '../lib/piperClient';
 import { NARRATOR_ACTIONS, isNarratorSpeaker } from '../lib/parse';
 
@@ -287,8 +288,15 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
       for (let k = 1; k < segments.length; k++) {
         urls.push(getSegmentUrl(segments[k], voiceId, { token, priority: 'high' }));
       }
-      // 3. Et derrière, le début de la réplique suivante.
-      prefetchCue(nextReadableAfter(target), token);
+      // 3. Préparer en arrière-plan les voix des répliques qui suivent
+      //    (téléchargement + modèle), pendant que la réplique actuelle est lue.
+      for (const id of upcomingVoiceIds(cuesRef.current, target, assignmentsRef.current, langRef.current, 3)) {
+        void piper.preload(id).catch(() => undefined);
+      }
+      // 4. Et derrière, le début de la réplique suivante, puis celle d'après.
+      const nextIdx = nextReadableAfter(target);
+      prefetchCue(nextIdx, token, PREFETCH_SEGMENTS);
+      if (nextIdx !== null) prefetchCue(nextReadableAfter(nextIdx), token, 1);
 
       let started = false;
       for (let k = 0; k < segments.length; k++) {
@@ -478,6 +486,15 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cues]);
+
+  // Dès l'import du script, préparer en arrière-plan les voix des premières répliques.
+  useEffect(() => {
+    if (cues.length === 0) return;
+    for (const id of preloadVoiceIds(cues, assignments, lang, 3)) {
+      void piper.preload(id).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cues, assignments, lang]);
 
   const position = index !== null ? readable.indexOf(index) + 1 : 0;
 

@@ -18,6 +18,8 @@ import { PATH_MAP } from '@diffusionstudio/vits-web';
 import { detectGender } from '../src/lib/gender';
 import { toSpeakable, splitForSpeech } from '../src/lib/speech';
 import { filterKnownIds } from '../src/lib/phonemeIds';
+import { preloadVoiceIds, upcomingVoiceIds } from '../src/lib/preload';
+import type { Cue } from '../src/lib/types';
 
 const pdfPath = process.argv[2] || 'scripts/test-script.pdf';
 const data = new Uint8Array(readFileSync(pdfPath));
@@ -303,6 +305,56 @@ check(
 );
 check('suggestion : genre du personnage repris', suggestVoiceFilters('f').gender === 'f');
 check('suggestion : narrateur sans genre → Tous', suggestVoiceFilters(undefined).gender === 'all');
+
+// Préparation en arrière-plan : quelles voix préparer et quand.
+const preloadMap = {
+  [NARRATOR]: { voiceId: 'fr_FR-siwis-medium' },
+  [NARRATOR_ACTIONS]: { voiceId: 'fr_FR-upmc-medium-pierre' },
+  CHRIS: { voiceId: 'fr_FR-tom-medium' },
+  MAMAN: { voiceId: 'fr_FR-upmc-medium' },
+};
+const preloadCues: Cue[] = [
+  { id: 'a', kind: 'narration', speaker: NARRATOR_ACTIONS, label: NARRATOR_ACTIONS, text: 'Il marche.', page: 1, muted: false },
+  { id: 'b', kind: 'narration', speaker: NARRATOR_ACTIONS, label: NARRATOR_ACTIONS, text: 'Il s’arrête.', page: 1, muted: false },
+  { id: 'c', kind: 'dialogue', speaker: 'CHRIS', label: 'CHRIS', text: 'Salut.', page: 1, muted: false },
+  { id: 'd', kind: 'transition', speaker: NARRATOR, label: NARRATOR, text: 'CUT TO:', page: 1, muted: false },
+  { id: 'e', kind: 'dialogue', speaker: 'MAMAN', label: 'MAMAN', text: 'Viens.', page: 1, muted: false },
+  { id: 'f', kind: 'title', speaker: NARRATOR, label: NARRATOR, text: 'TITRE', page: 1, muted: true },
+];
+check(
+  'import : 3 premières voix préparées dans l’ordre',
+  preloadVoiceIds(preloadCues, preloadMap, 'fr', 3).join(',') ===
+    'fr_FR-upmc-medium-pierre,fr_FR-tom-medium,fr_FR-siwis-medium',
+);
+check(
+  'import : au maximum 2 voix si demandé',
+  preloadVoiceIds(preloadCues, preloadMap, 'fr', 2).join(',') ===
+    'fr_FR-upmc-medium-pierre,fr_FR-tom-medium',
+);
+check(
+  'import : sans doublon quand le même locuteur parle plusieurs fois',
+  preloadVoiceIds([preloadCues[0], preloadCues[1]], preloadMap, 'fr', 3).join(',') ===
+    'fr_FR-upmc-medium-pierre',
+);
+check(
+  'pendant la lecture : voix de Chris préparée pendant que le narrateur parle',
+  upcomingVoiceIds(preloadCues, 0, preloadMap, 'fr', 3).join(',') ===
+    'fr_FR-upmc-medium-pierre,fr_FR-tom-medium,fr_FR-siwis-medium',
+);
+check(
+  'pendant la lecture : Chris puis Maman après une réplique du narrateur',
+  upcomingVoiceIds(preloadCues, 1, preloadMap, 'fr', 2).join(',') ===
+    'fr_FR-tom-medium,fr_FR-siwis-medium',
+);
+check('pendant la lecture : dernière réplique → aucune voix à préparer', upcomingVoiceIds(preloadCues, 4, preloadMap, 'fr', 3).length === 0);
+check(
+  'voix par défaut si un locuteur n’a pas de voix attribuée',
+  preloadVoiceIds([preloadCues[2]], {}, 'fr', 3).join(',') === 'fr_FR-siwis-medium',
+);
+check(
+  'préchargement limité aux quelques répliques qui suivent',
+  upcomingVoiceIds(preloadCues, 0, preloadMap, 'fr', 5, 1).join(',') === 'fr_FR-upmc-medium-pierre',
+);
 
 // Vocabulaire du narrateur et prononciation.
 check('INT. -> Intérieur.', toSpeakable('INT. HALL LYCÉE - JOUR', 'fr', 'scene') === 'Intérieur. HALL LYCÉE. JOUR');
