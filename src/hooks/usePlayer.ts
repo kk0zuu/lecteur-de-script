@@ -39,6 +39,8 @@ export interface Player {
   /** Lance la lecture à une réplique donnée (ou à la suivante lisible). */
   playFrom(index: number): void;
   preview(speaker: string, onProgress?: (p: PreviewProgress) => void): Promise<void>;
+  /** Joue un court extrait avec une voix précise (galerie des voix). */
+  previewVoice(voiceId: string, onProgress?: (p: PreviewProgress) => void): Promise<void>;
 }
 
 function isReadable(cue: Cue | undefined): boolean {
@@ -405,25 +407,11 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     if (audioRef.current) audioRef.current.playbackRate = r;
   }
 
-  /** Joue un court extrait avec la voix d'un personnage (panneau des voix). */
-  async function preview(speaker: string, onProgress?: (p: PreviewProgress) => void): Promise<void> {
-    const voiceId = voiceFor(speaker);
-    const isFr = langRef.current === 'fr';
-    const text = toSpeakable(
-      isNarratorSpeaker(speaker)
-        ? speaker === NARRATOR_ACTIONS
-          ? isFr
-            ? 'Voici la voix du narrateur pour les actions.'
-            : 'This is the narrator voice for action lines.'
-          : isFr
-            ? 'Voici la voix du narrateur pour les indications.'
-            : 'This is the narrator voice for scene headings.'
-        : isFr
-          ? `Bonjour, je suis ${speaker}.`
-          : `Hello, I am ${speaker}.`,
-      langRef.current,
-    );
-
+  async function playVoice(
+    voiceId: string,
+    text: string,
+    onProgress?: (p: PreviewProgress) => void,
+  ): Promise<void> {
     stop();
     const token = navRef.current;
     if (previewAudioRef.current) {
@@ -442,6 +430,35 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
       if (code === 'skipped') return; // lecture lancée entre-temps
       setError(e instanceof Error ? `Voix indisponible : ${e.message}` : 'Voix indisponible.');
     }
+  }
+
+  /** Joue un court extrait avec la voix d'un personnage (panneau des voix). */
+  async function preview(speaker: string, onProgress?: (p: PreviewProgress) => void): Promise<void> {
+    const isFr = langRef.current === 'fr';
+    const text = toSpeakable(
+      isNarratorSpeaker(speaker)
+        ? speaker === NARRATOR_ACTIONS
+          ? isFr
+            ? 'Voici la voix du narrateur pour les actions.'
+            : 'This is the narrator voice for action lines.'
+          : isFr
+            ? 'Voici la voix du narrateur pour les indications.'
+            : 'This is the narrator voice for scene headings.'
+        : isFr
+          ? `Bonjour, je suis ${speaker}.`
+          : `Hello, I am ${speaker}.`,
+      langRef.current,
+    );
+    await playVoice(voiceFor(speaker), text, onProgress);
+  }
+
+  /** Joue un court extrait avec une voix de la galerie. */
+  async function previewVoice(voiceId: string, onProgress?: (p: PreviewProgress) => void): Promise<void> {
+    const isFr = langRef.current === 'fr';
+    const text = isFr
+      ? 'Voici un exemple de cette voix.'
+      : 'This is a sample of this voice.';
+    await playVoice(voiceId, text, onProgress);
   }
 
   // Nettoyage quand on quitte la page.
@@ -481,5 +498,6 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     setRate,
     playFrom,
     preview,
+    previewVoice,
   };
 }

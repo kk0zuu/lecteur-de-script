@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Gender, VoiceSlot } from '../lib/voices';
-import { voiceById, voiceModel, voicesForLanguage } from '../lib/voices';
+import { STYLE_LABELS, voiceById, voiceModel, voicesForLanguage } from '../lib/voices';
 import { piper } from '../lib/piperClient';
-import { NARRATOR, isNarratorSpeaker } from '../lib/parse';
+import { NARRATOR, NARRATOR_ACTIONS, isNarratorSpeaker } from '../lib/parse';
 import { CloseIcon } from './Icons';
+import { VoiceGallery } from './VoiceGallery';
 import type { PreviewProgress } from '../hooks/usePlayer';
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
   onAssign: (speaker: string, patch: Partial<VoiceSlot>) => void;
   onRename: (oldName: string, newName: string) => void;
   onPreview: (speaker: string, onProgress?: (p: PreviewProgress) => void) => Promise<void>;
+  onPreviewVoice: (voiceId: string, onProgress?: (p: PreviewProgress) => void) => Promise<void>;
   onAutoAssign: () => void;
   onClose: () => void;
 }
@@ -26,12 +28,14 @@ export function CastPanel({
   onAssign,
   onRename,
   onPreview,
+  onPreviewVoice,
   onAutoAssign,
   onClose,
 }: Props) {
   const pool = voicesForLanguage(lang);
   const [stored, setStored] = useState<Set<string>>(new Set());
   const [testing, setTesting] = useState<{ speaker: string; pct: number | null } | null>(null);
+  const [gallerySpeaker, setGallerySpeaker] = useState<string | null>(null);
 
   const refreshStored = () => {
     piper
@@ -44,14 +48,15 @@ export function CastPanel({
     refreshStored();
   }, []);
 
-  // Fermeture avec Échap.
+  // Fermeture avec Échap (la galerie gère elle-même Échap quand elle est ouverte).
   useEffect(() => {
+    if (gallerySpeaker) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, gallerySpeaker]);
 
   async function test(speaker: string) {
     if (testing) return;
@@ -89,7 +94,6 @@ export function CastPanel({
           const color = colorOf.get(speaker) ?? '#101010';
           const currentId = assignments[speaker]?.voiceId ?? '';
           const current = voiceById(currentId);
-          const voiceId = current && current.lang === lang ? currentId : (pool[0]?.id ?? '');
           const isTesting = testing?.speaker === speaker;
           const gender = assignments[speaker]?.gender ?? '';
           return (
@@ -148,19 +152,29 @@ export function CastPanel({
                     <option value="">—</option>
                   </select>
                 )}
-                <select
-                  className="cast-select"
+                <button
+                  type="button"
+                  className="cast-select cast-voice-btn"
                   aria-label={`Voix de ${isNarrator ? narratorName : speaker}`}
-                  value={voiceId}
-                  onChange={(e) => onAssign(speaker, { voiceId: e.target.value })}
+                  aria-haspopup="dialog"
+                  title="Ouvrir la galerie des voix"
+                  onClick={() => setGallerySpeaker(speaker)}
                 >
-                  {pool.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({v.gender === 'f' ? 'F' : 'H'}) · {v.size}
-                      {stored.has(voiceModel(v.id).modelId) ? ' · prête' : ' · à télécharger'}
-                    </option>
-                  ))}
-                </select>
+                  <span className="cast-voice-text">
+                    <span className="cast-voice-name">
+                      {current && current.lang === lang ? current.name : 'Choisir une voix'}
+                    </span>
+                    {current && current.lang === lang && (
+                      <span className="cast-voice-meta">
+                        {current.gender === 'f' ? 'Femme' : 'Homme'} · {STYLE_LABELS[current.style]} ·{' '}
+                        {stored.has(voiceModel(current.id).modelId) ? 'prête' : current.size}
+                      </span>
+                    )}
+                  </span>
+                  <span className="cast-voice-caret" aria-hidden="true">
+                    ▾
+                  </span>
+                </button>
               </div>
             </li>
           );
@@ -177,6 +191,30 @@ export function CastPanel({
           Réattribuer les voix
         </button>
       </footer>
+
+      {gallerySpeaker && (
+        <VoiceGallery
+          key={gallerySpeaker}
+          title={
+            gallerySpeaker === NARRATOR
+              ? 'Narrateur · indications'
+              : gallerySpeaker === NARRATOR_ACTIONS
+                ? 'Narrateur · actions'
+                : gallerySpeaker
+          }
+          lang={lang}
+          currentVoiceId={assignments[gallerySpeaker]?.voiceId ?? pool[0]?.id ?? ''}
+          characterGender={assignments[gallerySpeaker]?.gender}
+          stored={stored}
+          onPick={(voiceId) => {
+            onAssign(gallerySpeaker, { voiceId });
+            setGallerySpeaker(null);
+          }}
+          onPreview={onPreviewVoice}
+          onPreviewEnd={refreshStored}
+          onClose={() => setGallerySpeaker(null)}
+        />
+      )}
     </aside>
   );
 }

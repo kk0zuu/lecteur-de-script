@@ -2,6 +2,8 @@
 import { NARRATOR, NARRATOR_ACTIONS, isNarratorSpeaker } from './parse';
 
 export type Gender = 'm' | 'f';
+export type VoiceAge = 'young' | 'adult' | 'old';
+export type VoiceStyle = 'veryNatural' | 'natural' | 'robotic' | 'veryRobotic';
 
 export interface VoiceSlot {
   voiceId: string;
@@ -13,42 +15,76 @@ export interface PiperVoice {
   id: string;
   name: string;
   lang: 'fr' | 'en';
-  /** Taille indicative du modèle à télécharger. */
+  /** Taille du modèle à télécharger (une seule fois). */
   size: string;
   gender: Gender;
+  /** Tranche d'âge de la voix. */
+  age: VoiceAge;
+  /** Rendu de la voix, du plus naturel au plus robotique. */
+  style: VoiceStyle;
   /** Modèle Piper réel quand plusieurs voix partagent le même fichier. */
   modelId?: string;
   /** Locuteur dans un modèle multi-voix (UPMC : 0 = Jessica, 1 = Pierre). */
   speakerId?: number;
 }
 
+export const GENDER_LABELS: Record<Gender, string> = { f: 'Femme', m: 'Homme' };
+export const AGE_LABELS: Record<VoiceAge, string> = {
+  young: 'Jeune',
+  adult: 'Adulte',
+  old: 'Vieux',
+};
+export const STYLE_LABELS: Record<VoiceStyle, string> = {
+  veryNatural: 'Très naturel',
+  natural: 'Naturel',
+  robotic: 'Robotique',
+  veryRobotic: 'Très robotique',
+};
+
 export const PIPER_VOICES: PiperVoice[] = [
   // Voix françaises.
-  { id: 'fr_FR-siwis-medium', name: 'Siwis', lang: 'fr', size: '60 Mo', gender: 'f' },
-  { id: 'fr_FR-tom-medium', name: 'Tom', lang: 'fr', size: '61 Mo', gender: 'm' },
-  { id: 'fr_FR-upmc-medium', name: 'Jessica', lang: 'fr', size: '73 Mo', gender: 'f', speakerId: 0 },
-  { id: 'fr_FR-mls_1840-low', name: 'MLS 1840', lang: 'fr', size: '60 Mo', gender: 'm' },
-  { id: 'fr_FR-siwis-low', name: 'Siwis léger', lang: 'fr', size: '27 Mo', gender: 'f' },
-  { id: 'fr_FR-gilles-low', name: 'Gilles', lang: 'fr', size: '60 Mo', gender: 'm' },
+  { id: 'fr_FR-siwis-medium', name: 'Siwis', lang: 'fr', size: '60 Mo', gender: 'f', age: 'adult', style: 'veryNatural' },
+  { id: 'fr_FR-tom-medium', name: 'Tom', lang: 'fr', size: '61 Mo', gender: 'm', age: 'young', style: 'veryNatural' },
+  { id: 'fr_FR-upmc-medium', name: 'Jessica', lang: 'fr', size: '73 Mo', gender: 'f', age: 'adult', style: 'natural', speakerId: 0 },
   {
     id: 'fr_FR-upmc-medium-pierre',
     name: 'Pierre',
     lang: 'fr',
     size: '73 Mo',
     gender: 'm',
+    age: 'adult',
+    style: 'natural',
     modelId: 'fr_FR-upmc-medium',
     speakerId: 1,
   },
+  { id: 'fr_FR-siwis-low', name: 'Siwis léger', lang: 'fr', size: '27 Mo', gender: 'f', age: 'adult', style: 'robotic' },
+  { id: 'fr_FR-gilles-low', name: 'Gilles', lang: 'fr', size: '60 Mo', gender: 'm', age: 'old', style: 'veryRobotic' },
+
   // Voix anglaises.
-  { id: 'en_US-lessac-medium', name: 'Lessac', lang: 'en', size: '60 Mo', gender: 'f' },
-  { id: 'en_US-ryan-medium', name: 'Ryan', lang: 'en', size: '60 Mo', gender: 'm' },
-  { id: 'en_US-amy-medium', name: 'Amy', lang: 'en', size: '60 Mo', gender: 'f' },
-  { id: 'en_US-joe-medium', name: 'Joe', lang: 'en', size: '60 Mo', gender: 'm' },
-  { id: 'en_US-hfc_female-medium', name: 'HFC femme', lang: 'en', size: '60 Mo', gender: 'f' },
-  { id: 'en_US-hfc_male-medium', name: 'HFC homme', lang: 'en', size: '60 Mo', gender: 'm' },
-  { id: 'en_GB-alba-medium', name: 'Alba', lang: 'en', size: '60 Mo', gender: 'f' },
-  { id: 'en_GB-cori-medium', name: 'Cori', lang: 'en', size: '61 Mo', gender: 'f' },
-  { id: 'en_GB-alan-medium', name: 'Alan', lang: 'en', size: '60 Mo', gender: 'm' },
+  { id: 'en_US-lessac-medium', name: 'Lessac', lang: 'en', size: '60 Mo', gender: 'f', age: 'adult', style: 'natural' },
+  { id: 'en_US-lessac-high', name: 'Lessac (qualité haute)', lang: 'en', size: '109 Mo', gender: 'f', age: 'adult', style: 'veryNatural' },
+  { id: 'en_US-amy-medium', name: 'Amy', lang: 'en', size: '60 Mo', gender: 'f', age: 'young', style: 'natural' },
+  { id: 'en_US-amy-low', name: 'Amy (léger)', lang: 'en', size: '60 Mo', gender: 'f', age: 'young', style: 'robotic' },
+  { id: 'en_US-hfc_female-medium', name: 'HFC femme', lang: 'en', size: '60 Mo', gender: 'f', age: 'adult', style: 'natural' },
+  { id: 'en_US-kristin-medium', name: 'Kristin', lang: 'en', size: '61 Mo', gender: 'f', age: 'young', style: 'natural' },
+  { id: 'en_US-ljspeech-high', name: 'LJSpeech (qualité haute)', lang: 'en', size: '109 Mo', gender: 'f', age: 'adult', style: 'veryNatural' },
+  { id: 'en_US-ljspeech-medium', name: 'LJSpeech', lang: 'en', size: '61 Mo', gender: 'f', age: 'adult', style: 'natural' },
+  { id: 'en_US-kathleen-low', name: 'Kathleen', lang: 'en', size: '60 Mo', gender: 'f', age: 'old', style: 'robotic' },
+  { id: 'en_GB-alba-medium', name: 'Alba', lang: 'en', size: '60 Mo', gender: 'f', age: 'adult', style: 'natural' },
+  { id: 'en_GB-cori-high', name: 'Cori (qualité haute)', lang: 'en', size: '109 Mo', gender: 'f', age: 'adult', style: 'veryNatural' },
+  { id: 'en_GB-cori-medium', name: 'Cori', lang: 'en', size: '61 Mo', gender: 'f', age: 'adult', style: 'natural' },
+  { id: 'en_GB-jenny_dioco-medium', name: 'Jenny', lang: 'en', size: '60 Mo', gender: 'f', age: 'young', style: 'natural' },
+  { id: 'en_GB-southern_english_female-low', name: 'Southern anglaise', lang: 'en', size: '60 Mo', gender: 'f', age: 'adult', style: 'robotic' },
+  { id: 'en_US-ryan-medium', name: 'Ryan', lang: 'en', size: '60 Mo', gender: 'm', age: 'adult', style: 'natural' },
+  { id: 'en_US-ryan-high', name: 'Ryan (qualité haute)', lang: 'en', size: '115 Mo', gender: 'm', age: 'adult', style: 'veryNatural' },
+  { id: 'en_US-ryan-low', name: 'Ryan (léger)', lang: 'en', size: '60 Mo', gender: 'm', age: 'adult', style: 'robotic' },
+  { id: 'en_US-joe-medium', name: 'Joe', lang: 'en', size: '60 Mo', gender: 'm', age: 'adult', style: 'natural' },
+  { id: 'en_US-hfc_male-medium', name: 'HFC homme', lang: 'en', size: '60 Mo', gender: 'm', age: 'adult', style: 'natural' },
+  { id: 'en_US-kusal-medium', name: 'Kusal', lang: 'en', size: '60 Mo', gender: 'm', age: 'young', style: 'natural' },
+  { id: 'en_GB-alan-medium', name: 'Alan', lang: 'en', size: '60 Mo', gender: 'm', age: 'old', style: 'natural' },
+  { id: 'en_GB-alan-low', name: 'Alan (léger)', lang: 'en', size: '60 Mo', gender: 'm', age: 'old', style: 'veryRobotic' },
+  { id: 'en_GB-northern_english_male-medium', name: 'Nord anglais', lang: 'en', size: '60 Mo', gender: 'm', age: 'adult', style: 'natural' },
+  { id: 'en_US-danny-low', name: 'Danny', lang: 'en', size: '60 Mo', gender: 'm', age: 'young', style: 'robotic' },
 ];
 
 /** Voix du narrateur des indications (scènes, plans, transitions). */
@@ -57,9 +93,9 @@ export const DEFAULT_VOICE: Record<'fr' | 'en', string> = {
   en: 'en_US-lessac-medium',
 };
 
-/** Voix du narrateur des actions : voix d'homme au ton plat, proche d'un narrateur informatif. */
+/** Voix du narrateur des actions : voix d'homme posée, moins expressive qu'un personnage. */
 export const DEFAULT_ACTION_VOICE: Record<'fr' | 'en', string> = {
-  fr: 'fr_FR-mls_1840-low',
+  fr: 'fr_FR-upmc-medium-pierre',
   en: 'en_US-ryan-medium',
 };
 
@@ -83,6 +119,33 @@ export function voiceName(id: string): string {
 export function voiceModel(voiceId: string): { modelId: string; speakerId: number } {
   const v = voiceById(voiceId);
   return { modelId: v?.modelId ?? voiceId, speakerId: v?.speakerId ?? 0 };
+}
+
+// ---------- Galerie : filtres ----------
+
+export interface VoiceFilters {
+  gender: Gender | 'all';
+  age: VoiceAge | 'all';
+  style: VoiceStyle | 'all';
+}
+
+export const DEFAULT_FILTERS: VoiceFilters = { gender: 'all', age: 'all', style: 'all' };
+
+/**
+ * Filtres initiaux proposés pour un locuteur : si le genre du personnage est
+ * connu, la galerie s'ouvre directement sur les voix de ce genre.
+ */
+export function suggestVoiceFilters(gender: Gender | undefined): VoiceFilters {
+  return { gender: gender ?? 'all', age: 'all', style: 'all' };
+}
+
+export function filterVoices(voices: PiperVoice[], filters: VoiceFilters): PiperVoice[] {
+  return voices.filter(
+    (v) =>
+      (filters.gender === 'all' || v.gender === filters.gender) &&
+      (filters.age === 'all' || v.age === filters.age) &&
+      (filters.style === 'all' || v.style === filters.style),
+  );
 }
 
 /**

@@ -5,7 +5,16 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { groupItemsIntoLines, type ExtractedPage, type TextItemLike } from '../src/lib/pdfLines';
 import { parseScript, NARRATOR, NARRATOR_ACTIONS } from '../src/lib/parse';
 import { detectLanguage } from '../src/lib/language';
-import { autoAssign, voiceById, voiceModel, voicesForLanguage } from '../src/lib/voices';
+import {
+  autoAssign,
+  filterVoices,
+  PIPER_VOICES,
+  suggestVoiceFilters,
+  voiceById,
+  voiceModel,
+  voicesForLanguage,
+} from '../src/lib/voices';
+import { PATH_MAP } from '@diffusionstudio/vits-web';
 import { detectGender } from '../src/lib/gender';
 import { toSpeakable, splitForSpeech } from '../src/lib/speech';
 import { filterKnownIds } from '../src/lib/phonemeIds';
@@ -207,9 +216,9 @@ const assign2 = autoAssign([NARRATOR, NARRATOR_ACTIONS, ...parsed.characters], '
 check('deux voix de narrateur différentes', assign2[NARRATOR].voiceId !== assign2[NARRATOR_ACTIONS].voiceId);
 check('narrateur des indications = voix actuelle (Siwis)', assign2[NARRATOR].voiceId === 'fr_FR-siwis-medium');
 check(
-  'narrateur des actions = voix d’homme plate (MLS 1840)',
+  'narrateur des actions = voix d’homme posée (Pierre)',
   voiceById(assign2[NARRATOR_ACTIONS].voiceId)?.gender === 'm' &&
-    assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-mls_1840-low',
+    assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-upmc-medium-pierre',
 );
 check(
   'aucun personnage ne prend les voix des narrateurs',
@@ -219,7 +228,7 @@ check(
   'narrateur des actions en anglais = voix d’homme',
   voiceById(autoAssign([NARRATOR, NARRATOR_ACTIONS], 'en')[NARRATOR_ACTIONS].voiceId)?.gender === 'm',
 );
-check('les 7 premiers locuteurs ont 7 voix distinctes', new Set(speakers.slice(0, 7).map((s) => assign[s].voiceId)).size === 7);
+check('les 6 premiers locuteurs ont 6 voix distinctes', new Set(speakers.slice(0, 6).map((s) => assign[s].voiceId)).size === 6);
 check('personnages en surnombre -> voix recyclée', typeof assign[speakers[7]]?.voiceId === 'string');
 check('tous les personnages ont une voix', parsed.characters.every((c) => !!assign[c]));
 check('voix attribuées en français', Object.values(assign).every((a) => a.voiceId.startsWith('fr_')));
@@ -245,6 +254,55 @@ check('genre conservé dans l’attribution', gAssign.CHRIS.gender === 'm' && gA
 const pierre = voiceModel('fr_FR-upmc-medium-pierre');
 check('Pierre = modèle UPMC, locuteur 1', pierre.modelId === 'fr_FR-upmc-medium' && pierre.speakerId === 1);
 check('Jessica = modèle UPMC, locuteur 0', voiceModel('fr_FR-upmc-medium').speakerId === 0);
+
+// Galerie des voix : catalogue étiqueté et filtres.
+check('MLS 1840 exclu du catalogue', !PIPER_VOICES.some((v) => v.id.startsWith('fr_FR-mls')));
+check('catalogue FR : 6 voix, sans trou', voicesForLanguage('fr').length === 6);
+check('grande sélection EN', voicesForLanguage('en').length >= 20);
+check(
+  'chaque voix a genre, âge et style valides',
+  PIPER_VOICES.every(
+    (v) =>
+      ['f', 'm'].includes(v.gender) &&
+      ['young', 'adult', 'old'].includes(v.age) &&
+      ['veryNatural', 'natural', 'robotic', 'veryRobotic'].includes(v.style),
+  ),
+);
+check(
+  'chaque modèle existe dans le catalogue Piper téléchargeable',
+  PIPER_VOICES.every((v) => Boolean((PATH_MAP as Record<string, string>)[voiceModel(v.id).modelId])),
+);
+check(
+  'chaque tranche d’âge a des voix (FR et EN)',
+  ['young', 'adult', 'old'].every((age) =>
+    PIPER_VOICES.some((v) => v.age === age),
+  ),
+);
+check(
+  'chaque style a des voix',
+  ['veryNatural', 'natural', 'robotic', 'veryRobotic'].every((style) =>
+    PIPER_VOICES.some((v) => v.style === style),
+  ),
+);
+const frVoices = voicesForLanguage('fr');
+check(
+  'filtre Femme + Vieux + Très robotique',
+  filterVoices(frVoices, { gender: 'f', age: 'old', style: 'veryRobotic' }).length === 0 &&
+    filterVoices(PIPER_VOICES, { gender: 'm', age: 'old', style: 'veryRobotic' }).some(
+      (v) => v.id === 'fr_FR-gilles-low',
+    ),
+);
+check(
+  'filtre Homme + Jeune',
+  filterVoices(frVoices, { gender: 'm', age: 'young', style: 'all' }).map((v) => v.id).join(',') ===
+    'fr_FR-tom-medium',
+);
+check(
+  'filtre Tous laisse passer tout le catalogue',
+  filterVoices(PIPER_VOICES, { gender: 'all', age: 'all', style: 'all' }).length === PIPER_VOICES.length,
+);
+check('suggestion : genre du personnage repris', suggestVoiceFilters('f').gender === 'f');
+check('suggestion : narrateur sans genre → Tous', suggestVoiceFilters(undefined).gender === 'all');
 
 // Vocabulaire du narrateur et prononciation.
 check('INT. -> Intérieur.', toSpeakable('INT. HALL LYCÉE - JOUR', 'fr', 'scene') === 'Intérieur. HALL LYCÉE. JOUR');

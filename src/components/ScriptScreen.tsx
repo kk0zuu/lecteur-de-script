@@ -387,6 +387,7 @@ export function ScriptScreen({
             onAssign={onAssign}
             onRename={onRenameSpeaker}
             onPreview={player.preview}
+            onPreviewVoice={player.previewVoice}
             onAutoAssign={onAutoAssign}
             onClose={() => setCastOpen(false)}
           />
