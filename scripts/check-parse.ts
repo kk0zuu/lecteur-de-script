@@ -1,0 +1,269 @@
+// Vérifie l'extraction PDF + le découpage sur le PDF de test.
+// Usage : bun scripts/check-parse.ts
+import { readFileSync } from 'node:fs';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { groupItemsIntoLines, type ExtractedPage, type TextItemLike } from '../src/lib/pdfLines';
+import { parseScript, NARRATOR, NARRATOR_ACTIONS } from '../src/lib/parse';
+import { detectLanguage } from '../src/lib/language';
+import { autoAssign, voiceById, voiceModel, voicesForLanguage } from '../src/lib/voices';
+import { detectGender } from '../src/lib/gender';
+import { toSpeakable, splitForSpeech } from '../src/lib/speech';
+
+const pdfPath = process.argv[2] || 'scripts/test-script.pdf';
+const data = new Uint8Array(readFileSync(pdfPath));
+
+const pdf = await pdfjs.getDocument({ data, useWorkerFetch: false, isEvalSupported: false, useSystemFonts: true }).promise;
+const pages: ExtractedPage[] = [];
+for (let n = 1; n <= pdf.numPages; n++) {
+  const page = await pdf.getPage(n);
+  const viewport = page.getViewport({ scale: 1 });
+  const content = await page.getTextContent();
+  const items: TextItemLike[] = [];
+  for (const raw of content.items) {
+    if ('str' in raw) items.push(raw as unknown as TextItemLike);
+  }
+  pages.push({ page: n, width: viewport.width, height: viewport.height, lines: groupItemsIntoLines(items, viewport.width, viewport.height) });
+}
+
+const parsed = parseScript(pages);
+
+let failures = 0;
+function check(label: string, cond: boolean, detail = '') {
+  if (cond) {
+    console.log(`  ok   ${label}`);
+  } else {
+    failures++;
+    console.log(`  FAIL ${label} ${detail}`);
+  }
+}
+
+console.log(`PDF : ${pdfPath} — ${pages.length} page(s), ${parsed.cues.length} répliques, ${parsed.characters.length} personnages`);
+console.log('Personnages :', parsed.characters.join(' | '));
+console.log('Langue détectée :', detectLanguage(parsed.cues));
+console.log('');
+console.log('--- Répliques ---');
+for (const c of parsed.cues) {
+  const tag = c.muted ? '[muet]' : c.kind === 'dialogue' ? `[${c.speaker}]` : '[Narrateur]';
+  console.log(`${tag}${c.kind === 'transition' ? ' ' + c.label : ''} ${c.text.slice(0, 80)}${c.text.length > 80 ? '…' : ''}`);
+}
+console.log('');
+
+const spoken = parsed.cues.filter((c) => !c.muted).map((c) => c.text).join(' ');
+const dialogue = parsed.cues.filter((c) => c.kind === 'dialogue' && !c.muted);
+const bySpeaker = (name: string) => dialogue.filter((c) => c.speaker === name);
+
+check('première réplique = CHRIS', dialogue[0]?.speaker === 'CHRIS' && dialogue[0]?.text === "J'ai cette manie…");
+check('CHRIS (V.O.) et CHRIS (CONT\'D) fusionnés dans CHRIS', bySpeaker('CHRIS').length >= 4);
+check('aucun nom de personnage dans le texte lu', !/\(V\.O\.\)|\(CONT'D\)|\(H\.C\.\)|CHUCHOTE|VIA CHRIS/.test(spoken));
+check('scène reconnue', parsed.cues.some((c) => c.kind === 'scene' && c.text === 'INT. HALL LYCÉE - JOUR'));
+check('I/E reconnu comme scène', parsed.cues.some((c) => c.kind === 'scene' && c.text.startsWith('I/E.')));
+// Transitions : lues par le narrateur des indications.
+check(
+  'JUMP CUT lu par les indications',
+  parsed.cues.some((c) => c.kind === 'transition' && !c.muted && c.speaker === NARRATOR && c.text === 'JUMP CUT TO:'),
+);
+check(
+  'FIN DE L\'ÉPISODE lue par les indications',
+  parsed.cues.some((c) => c.kind === 'transition' && !c.muted && c.speaker === NARRATOR && c.text.startsWith("FIN DE L'ÉPISODE")),
+);
+check(
+  'Fin POV Chris lue par les indications',
+  parsed.cues.some((c) => c.kind === 'transition' && !c.muted && c.speaker === NARRATOR && c.text === 'Fin POV Chris'),
+);
+check(
+  'Fin alter Chris lue par les indications',
+  parsed.cues.some((c) => c.kind === 'transition' && !c.muted && c.speaker === NARRATOR && c.text === 'Fin alter Chris'),
+);
+
+// Plans / indications en majuscules : séparés des actions, lus par les indications.
+check(
+  'CAMÉRA SUBJECTIVE = plan',
+  parsed.cues.some((c) => c.kind === 'shot' && !c.muted && c.speaker === NARRATOR && c.text === 'CAMÉRA SUBJECTIVE - CHRIS'),
+);
+check(
+  'GROS PLAN SUR L\'OEIL = plan',
+  parsed.cues.some((c) => c.kind === 'shot' && !c.muted && c.speaker === NARRATOR && c.text === "GROS PLAN SUR L'OEIL DE CHRIS"),
+);
+check(
+  'action avant un plan non polluée',
+  parsed.cues.some((c) => c.kind === 'narration' && c.text === 'CHRIS est assis sur un banc dans le hall d’entrée du lycée, il trépigne frénétiquement du pied droit.'),
+);
+check(
+  'action entre deux plans gardée entière',
+  parsed.cues.some((c) => c.kind === 'narration' && c.text.startsWith('Il commence à s\'approcher de Soleil')),
+);
+check(
+  'scène lue par les indications',
+  parsed.cues.every((c) => c.kind !== 'scene' || (c.speaker === NARRATOR && !c.muted)),
+);
+check(
+  'actions lues par le narrateur des actions',
+  parsed.cues.filter((c) => c.kind === 'narration').every((c) => c.speaker === NARRATOR_ACTIONS && !c.muted),
+);
+check(
+  'indications (scènes, plans, transitions) par le narrateur des indications',
+  parsed.cues
+    .filter((c) => ['scene', 'shot', 'transition'].includes(c.kind))
+    .every((c) => c.speaker === NARRATOR),
+);
+// Détection synthétique des plans (PLAN LARGE, PLAN RAPPROCHÉ POITRINE…).
+const synthShot = parseScript([
+  {
+    page: 1,
+    width: 612,
+    height: 792,
+    lines: [
+      { text: 'PLAN LARGE', x0: 108, x1: 180, y: 700, size: 12 },
+      { text: 'Soleil fait quelques pas en arrière.', x0: 108, x1: 400, y: 686, size: 12 },
+      { text: 'PLAN RAPPROCHÉ POITRINE', x0: 108, x1: 300, y: 660, size: 12 },
+      { text: 'Chris arbore un sourire.', x0: 108, x1: 320, y: 646, size: 12 },
+    ],
+  },
+]);
+check(
+  'PLAN LARGE et PLAN RAPPROCHÉ POITRINE = plans',
+  synthShot.cues.filter((c) => c.kind === 'shot').length === 2 &&
+    synthShot.cues.some((c) => c.kind === 'shot' && c.text === 'PLAN LARGE') &&
+    synthShot.cues.some((c) => c.kind === 'shot' && c.text === 'PLAN RAPPROCHÉ POITRINE'),
+);
+check(
+  'les actions autour des plans restent des actions',
+  synthShot.cues.filter((c) => c.kind === 'narration').map((c) => c.text).join('|') ===
+    'Soleil fait quelques pas en arrière.|Chris arbore un sourire.',
+);
+check('PLAN LARGE lu par les indications', synthShot.cues[0]?.speaker === NARRATOR);
+check('action synthétique lue par le narrateur des actions', synthShot.cues[1]?.speaker === NARRATOR_ACTIONS);
+// Indications de jeu : lues par le narrateur des indications.
+check(
+  '(silence) lu par les indications',
+  parsed.cues.some((c) => c.kind === 'parenthetical' && !c.muted && c.speaker === NARRATOR && c.text === '(silence)'),
+);
+check(
+  '(un temps) lu par les indications',
+  parsed.cues.some((c) => c.kind === 'parenthetical' && !c.muted && c.speaker === NARRATOR && c.text === '(un temps)'),
+);
+check(
+  '(silence - un temps) lu par les indications',
+  parsed.cues.some((c) => c.kind === 'parenthetical' && !c.muted && c.speaker === NARRATOR && c.text === '(silence - un temps)'),
+);
+check(
+  'toutes les indications de jeu sont lues par les indications',
+  parsed.cues.filter((c) => c.kind === 'parenthetical').every((c) => !c.muted && c.speaker === NARRATOR),
+);
+// Indication de jeu au milieu d'une réplique : la réplique est coupée autour.
+const synthParen = parseScript([
+  {
+    page: 1,
+    width: 612,
+    height: 792,
+    lines: [
+      { text: 'Il attend dans le couloir.', x0: 108, x1: 310, y: 714, size: 12 },
+      { text: 'CHRIS', x0: 266, x1: 310, y: 700, size: 12 },
+      { text: "J'ai cette manie…", x0: 180, x1: 320, y: 686, size: 12 },
+      { text: '(silence)', x0: 222, x1: 290, y: 672, size: 12 },
+      { text: 'Tu es qui ?', x0: 180, x1: 290, y: 658, size: 12 },
+    ],
+  },
+]);
+const parenCues = synthParen.cues.filter((c) => c.kind !== 'narration');
+check(
+  'parenthetical dans un dialogue : répliques séparées',
+  parenCues.map((c) => `${c.kind}:${c.text}`).join('|') ===
+    "dialogue:J'ai cette manie…|parenthetical:(silence)|dialogue:Tu es qui ?",
+);
+check(
+  'parenthetical dans un dialogue : narrateur des indications',
+  parenCues[1]?.speaker === NARRATOR && parenCues[1]?.muted === false,
+);
+check(
+  'parenthetical dans un dialogue : même personnage autour',
+  parenCues[0]?.speaker === 'CHRIS' && parenCues[2]?.speaker === 'CHRIS',
+);
+check(
+  'parenthetical FR : (silence - un temps) → silence. un temps',
+  toSpeakable('(silence - un temps)', 'fr', 'parenthetical') === 'silence. un temps',
+);
+check('parenthetical FR : (silence) → silence', toSpeakable('(silence)', 'fr', 'parenthetical') === 'silence');
+check('VOIX DOCUMENTAIRE capté', bySpeaker('VOIX DOCUMENTAIRE').some((c) => c.text.startsWith('En moyenne')));
+check('MAMAN (H.C.) capté', bySpeaker('MAMAN').some((c) => c.text === 'Chris ! Vient voir.'));
+check('ENTITÉ - DÉNI capté (sans suffixe)', bySpeaker('ENTITÉ - DÉNI').length === 1);
+check('FIG 1 et FIG 2 captés', bySpeaker('FIG 1').length === 1 && bySpeaker('FIG 2').length === 1);
+check('Alter Chris (ÉTOILE) reste une action', !parsed.characters.includes('Alter Chris'));
+check('générique centré muet (page de titre)', parsed.cues.slice(0, 3).every((c) => c.kind === 'title' && c.muted));
+check("première réplique lue = CHRIS, pas le générique", parsed.cues.find((c) => !c.muted)?.speaker === 'CHRIS');
+check('Alter Chris (ÉTOILE) muet (en-tête centré)', parsed.cues.some((c) => c.kind === 'title' && c.text === 'Alter Chris (ÉTOILE)'));
+check('pas de numéro de page dans les répliques', !parsed.cues.some((c) => /^\d+\.?$/.test(c.text)));
+check('narrateur des actions présent', parsed.cues.some((c) => c.speaker === NARRATOR_ACTIONS && c.kind === 'narration' && !c.muted));
+check('narrateur des indications présent', parsed.cues.some((c) => c.speaker === NARRATOR && !c.muted));
+check('la première scène vient après la première réplique', parsed.cues.findIndex((c) => c.kind === 'scene') > parsed.cues.findIndex((c) => c.kind === 'dialogue'));
+check('langue = fr', detectLanguage(parsed.cues) === 'fr');
+
+// Attribution des voix Piper (7 voix françaises).
+const speakers = [NARRATOR, ...parsed.characters];
+const assign = autoAssign(speakers, 'fr');
+check('narrateur et premier personnage ont des voix différentes', assign[NARRATOR].voiceId !== assign[parsed.characters[0]].voiceId);
+const assign2 = autoAssign([NARRATOR, NARRATOR_ACTIONS, ...parsed.characters], 'fr', { CHRIS: 'm', SOLEIL: 'f' });
+check('deux voix de narrateur différentes', assign2[NARRATOR].voiceId !== assign2[NARRATOR_ACTIONS].voiceId);
+check('narrateur des indications = voix actuelle (Siwis)', assign2[NARRATOR].voiceId === 'fr_FR-siwis-medium');
+check('narrateur des actions = voix d’homme (Tom)', voiceById(assign2[NARRATOR_ACTIONS].voiceId)?.gender === 'm' && assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-tom-medium');
+check(
+  'aucun personnage ne prend les voix des narrateurs',
+  parsed.characters.every((c) => assign2[c].voiceId !== assign2[NARRATOR].voiceId && assign2[c].voiceId !== assign2[NARRATOR_ACTIONS].voiceId),
+);
+check(
+  'narrateur des actions en anglais = voix d’homme',
+  voiceById(autoAssign([NARRATOR, NARRATOR_ACTIONS], 'en')[NARRATOR_ACTIONS].voiceId)?.gender === 'm',
+);
+check('les 7 premiers locuteurs ont 7 voix distinctes', new Set(speakers.slice(0, 7).map((s) => assign[s].voiceId)).size === 7);
+check('personnages en surnombre -> voix recyclée', typeof assign[speakers[7]]?.voiceId === 'string');
+check('tous les personnages ont une voix', parsed.characters.every((c) => !!assign[c]));
+check('voix attribuées en français', Object.values(assign).every((a) => a.voiceId.startsWith('fr_')));
+check("langue 'en' -> voix anglaises", Object.values(autoAssign(speakers, 'en')).every((a) => a.voiceId.startsWith('en_')));
+
+// Genre des personnages et voix accordées.
+check('CHRIS détecté homme', detectGender('CHRIS') === 'm');
+check('MAMAN détectée femme', detectGender('MAMAN') === 'f');
+check('rôle MÈRE DE CHRIS détecté femme', detectGender('MÈRE DE CHRIS') === 'f');
+check('M. DUPONT détecté homme', detectGender('M. DUPONT') === 'm');
+check('prénom inconnu, indice « elle » dans le script', detectGender('ZORBLAX', [{ speaker: 'AUTRE', text: 'ZORBLAX entre. Elle referme la porte.' }]) === 'f');
+check('prénom inconnu, indice « il » dans le script', detectGender('ZORBLAX', [{ speaker: 'AUTRE', text: 'ZORBLAX entre. Il referme la porte.' }]) === 'm');
+check('aucun indice -> genre inconnu', detectGender('ZORBLAX', []) === undefined);
+check('narrateur sans genre', detectGender(NARRATOR) === undefined);
+const frPool = voicesForLanguage('fr');
+check('au moins 3 voix FR femmes et 3 hommes', frPool.filter((v) => v.gender === 'f').length >= 3 && frPool.filter((v) => v.gender === 'm').length >= 3);
+check('voix EN hommes et femmes', voicesForLanguage('en').some((v) => v.gender === 'f') && voicesForLanguage('en').some((v) => v.gender === 'm'));
+const gAssign = autoAssign([NARRATOR, 'CHRIS', 'MAMAN', 'SOLEIL'], 'fr', { CHRIS: 'm', MAMAN: 'f' });
+check('CHRIS (homme) -> voix masculine', voiceById(gAssign.CHRIS.voiceId)?.gender === 'm');
+check('MAMAN (femme) -> voix féminine', voiceById(gAssign.MAMAN.voiceId)?.gender === 'f');
+check('CHRIS et MAMAN ont des voix différentes', gAssign.CHRIS.voiceId !== gAssign.MAMAN.voiceId);
+check('genre conservé dans l’attribution', gAssign.CHRIS.gender === 'm' && gAssign.MAMAN.gender === 'f');
+const pierre = voiceModel('fr_FR-upmc-medium-pierre');
+check('Pierre = modèle UPMC, locuteur 1', pierre.modelId === 'fr_FR-upmc-medium' && pierre.speakerId === 1);
+check('Jessica = modèle UPMC, locuteur 0', voiceModel('fr_FR-upmc-medium').speakerId === 0);
+
+// Vocabulaire du narrateur et prononciation.
+check('INT. -> Intérieur.', toSpeakable('INT. HALL LYCÉE - JOUR', 'fr', 'scene') === 'Intérieur. HALL LYCÉE. JOUR');
+check('EXT. -> Extérieur.', toSpeakable('EXT. RUE - NUIT', 'fr', 'scene') === 'Extérieur. RUE. NUIT');
+check('I/E -> Intérieur extérieur.', toSpeakable('I/E. MAISON - JOUR', 'fr', 'scene') === 'Intérieur extérieur. MAISON. JOUR');
+check('INT. en anglais -> Interior.', toSpeakable('INT. HOUSE - DAY', 'en', 'scene') === 'Interior. HOUSE. DAY');
+check('V.O. -> voix off', toSpeakable('Il parle en V.O.', 'fr', 'narration') === 'Il parle en voix off');
+check('Chris prononcé Krisse en français', toSpeakable('CHRIS est assis.', 'fr', 'narration') === 'Krisse est assis.');
+check('Chris inchangé en anglais', toSpeakable('CHRIS is sitting.', 'en', 'narration') === 'CHRIS is sitting.');
+check('le texte du script reste intact', parsed.cues.some((c) => c.kind === 'scene' && c.text === 'INT. HALL LYCÉE - JOUR'));
+check('transition FR : JUMP CUT TO → Coupe sèche', toSpeakable('JUMP CUT TO:', 'fr', 'transition') === 'Coupe sèche');
+check('transition FR : SMASH CUT TO BLACK → Coupe brutale au noir', toSpeakable('SMASH CUT TO BLACK:', 'fr', 'transition') === 'Coupe brutale au noir');
+check('transition FR : Fin POV Chris', toSpeakable('Fin POV Chris', 'fr', 'transition') === 'Fin. point de vue Krisse');
+check('plan FR : CAMÉRA SUBJECTIVE - CHRIS', toSpeakable('CAMÉRA SUBJECTIVE - CHRIS', 'fr', 'shot') === 'CAMÉRA SUBJECTIVE. Krisse');
+check('plan FR : PLAN LARGE inchangé', toSpeakable('PLAN LARGE', 'fr', 'shot') === 'PLAN LARGE');
+check('transition EN : deux-points retirés', toSpeakable('JUMP CUT TO:', 'en', 'transition') === 'JUMP CUT TO');
+
+// Découpage : ne jamais trancher un mot.
+const longWord = 'anticonstitutionnellement'.repeat(11); // un seul « mot » de 275 caractères
+const splitText = `ab ${longWord} fin`;
+const chunks = splitForSpeech(splitText, 260);
+check('découpage : morceaux non vides', chunks.length === 2 && chunks.every((c) => c.trim().length > 0));
+check('découpage : aucun mot coupé', chunks.every((c) => c.split(' ').every((w) => w === 'ab' || w === longWord || w === 'fin')));
+
+console.log('');
+console.log(failures === 0 ? 'TOUS LES TESTS PASSENT' : `${failures} ÉCHEC(S)`);
+process.exit(failures === 0 ? 0 : 1);
