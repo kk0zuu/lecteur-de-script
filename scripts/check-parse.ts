@@ -8,6 +8,7 @@ import { detectLanguage } from '../src/lib/language';
 import { autoAssign, voiceById, voiceModel, voicesForLanguage } from '../src/lib/voices';
 import { detectGender } from '../src/lib/gender';
 import { toSpeakable, splitForSpeech } from '../src/lib/speech';
+import { filterKnownIds } from '../src/lib/phonemeIds';
 
 const pdfPath = process.argv[2] || 'scripts/test-script.pdf';
 const data = new Uint8Array(readFileSync(pdfPath));
@@ -205,7 +206,11 @@ check('narrateur et premier personnage ont des voix différentes', assign[NARRAT
 const assign2 = autoAssign([NARRATOR, NARRATOR_ACTIONS, ...parsed.characters], 'fr', { CHRIS: 'm', SOLEIL: 'f' });
 check('deux voix de narrateur différentes', assign2[NARRATOR].voiceId !== assign2[NARRATOR_ACTIONS].voiceId);
 check('narrateur des indications = voix actuelle (Siwis)', assign2[NARRATOR].voiceId === 'fr_FR-siwis-medium');
-check('narrateur des actions = voix d’homme (Tom)', voiceById(assign2[NARRATOR_ACTIONS].voiceId)?.gender === 'm' && assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-tom-medium');
+check(
+  'narrateur des actions = voix d’homme plate (MLS 1840)',
+  voiceById(assign2[NARRATOR_ACTIONS].voiceId)?.gender === 'm' &&
+    assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-mls_1840-low',
+);
 check(
   'aucun personnage ne prend les voix des narrateurs',
   parsed.characters.every((c) => assign2[c].voiceId !== assign2[NARRATOR].voiceId && assign2[c].voiceId !== assign2[NARRATOR_ACTIONS].voiceId),
@@ -256,6 +261,24 @@ check('transition FR : Fin POV Chris', toSpeakable('Fin POV Chris', 'fr', 'trans
 check('plan FR : CAMÉRA SUBJECTIVE - CHRIS', toSpeakable('CAMÉRA SUBJECTIVE - CHRIS', 'fr', 'shot') === 'CAMÉRA SUBJECTIVE. Krisse');
 check('plan FR : PLAN LARGE inchangé', toSpeakable('PLAN LARGE', 'fr', 'shot') === 'PLAN LARGE');
 check('transition EN : deux-points retirés', toSpeakable('JUMP CUT TO:', 'en', 'transition') === 'JUMP CUT TO');
+
+// Phonèmes : les voix anciennes (table de 130 symboles) ne reçoivent que leurs ids.
+const oldVoiceMap: Record<string, number[]> = { _: [0], '^': [1], a: [14], e: [18], ɛ: [61], ʁ: [94] };
+check(
+  'ids inconnus d’une voix ancienne retirés (̃ = 141, chiffres, etc.)',
+  JSON.stringify(filterKnownIds([1, 14, 61, 141, 0, 131, 94], { phoneme_id_map: oldVoiceMap })) ===
+    '[1,14,61,0,94]',
+);
+check(
+  'ids d’une voix récente conservés',
+  JSON.stringify(
+    filterKnownIds([1, 14, 141, 0], { phoneme_id_map: { ...oldVoiceMap, '̃': [141] } }),
+  ) === '[1,14,141,0]',
+);
+check(
+  'sans table de phonèmes : bornés par num_symbols',
+  JSON.stringify(filterKnownIds([1, 129, 130, 141, 0], { num_symbols: 130 })) === '[1,129,0]',
+);
 
 // Découpage : ne jamais trancher un mot.
 const longWord = 'anticonstitutionnellement'.repeat(11); // un seul « mot » de 275 caractères

@@ -11,6 +11,7 @@ import { HF_BASE, ONNX_BASE, PATH_MAP, WASM_BASE } from '@diffusionstudio/vits-w
 import { createPiperPhonemize } from 'piper-phonemize';
 import * as ort from 'onnxruntime-web';
 import { voiceModel } from './voices';
+import { filterKnownIds, type ModelPhonemeConfig } from './phonemeIds';
 
 interface Progress {
   loaded: number;
@@ -45,7 +46,7 @@ const ctx = self as unknown as WorkerScope;
 /** Nombre de voix gardées en mémoire (~60 Mo chacune). */
 const MODEL_CACHE_LIMIT = 4;
 
-interface ModelConfig {
+interface ModelConfig extends ModelPhonemeConfig {
   espeak: { voice: string };
   audio: { sample_rate: number };
   inference: { noise_scale: number; length_scale: number; noise_w: number };
@@ -255,7 +256,8 @@ function encodeWav(samples: Float32Array, sampleRate: number): Blob {
 async function synthesize(voiceId: string, text: string, onProgress?: (p: Progress) => void): Promise<Blob> {
   const { modelId, speakerId } = voiceModel(voiceId);
   const { session, config } = await getModel(modelId, onProgress);
-  const ids = await phonemize(text.trim(), config.espeak.voice);
+  const rawIds = await phonemize(text.trim(), config.espeak.voice);
+  const ids = filterKnownIds(rawIds, config);
   if (ids.length === 0) throw new Error('Texte vide.');
 
   const feeds: Record<string, ort.Tensor> = {

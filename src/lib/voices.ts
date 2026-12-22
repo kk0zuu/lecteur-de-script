@@ -57,9 +57,9 @@ export const DEFAULT_VOICE: Record<'fr' | 'en', string> = {
   en: 'en_US-lessac-medium',
 };
 
-/** Voix du narrateur des actions : voix d'homme choisie pour son naturel. */
+/** Voix du narrateur des actions : voix d'homme au ton plat, proche d'un narrateur informatif. */
 export const DEFAULT_ACTION_VOICE: Record<'fr' | 'en', string> = {
-  fr: 'fr_FR-tom-medium',
+  fr: 'fr_FR-mls_1840-low',
   en: 'en_US-ryan-medium',
 };
 
