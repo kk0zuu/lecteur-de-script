@@ -152,6 +152,8 @@ export function toSpeakable(text: string, lang: 'fr' | 'en', kind?: CueKind): st
         }
       }
     }
+    // Le narrateur annonce toujours qu'il s'agit d'une transition.
+    out = `Transition. ${out}`;
   }
 
   if (lang === 'fr') {

@@ -365,12 +365,29 @@ check('V.O. -> voix off', toSpeakable('Il parle en V.O.', 'fr', 'narration') ===
 check('Chris prononcé Krisse en français', toSpeakable('CHRIS est assis.', 'fr', 'narration') === 'Krisse est assis.');
 check('Chris inchangé en anglais', toSpeakable('CHRIS is sitting.', 'en', 'narration') === 'CHRIS is sitting.');
 check('le texte du script reste intact', parsed.cues.some((c) => c.kind === 'scene' && c.text === 'INT. HALL LYCÉE - JOUR'));
-check('transition FR : JUMP CUT TO → Coupe sèche', toSpeakable('JUMP CUT TO:', 'fr', 'transition') === 'Coupe sèche');
-check('transition FR : SMASH CUT TO BLACK → Coupe brutale au noir', toSpeakable('SMASH CUT TO BLACK:', 'fr', 'transition') === 'Coupe brutale au noir');
-check('transition FR : Fin POV Chris', toSpeakable('Fin POV Chris', 'fr', 'transition') === 'Fin. point de vue Krisse');
+check(
+  'transition FR : JUMP CUT TO → Transition. Coupe sèche',
+  toSpeakable('JUMP CUT TO:', 'fr', 'transition') === 'Transition. Coupe sèche',
+);
+check(
+  'transition FR : SMASH CUT TO BLACK → Transition. Coupe brutale au noir',
+  toSpeakable('SMASH CUT TO BLACK:', 'fr', 'transition') === 'Transition. Coupe brutale au noir',
+);
+check(
+  'transition FR : Fin POV Chris → Transition. Fin. point de vue Krisse',
+  toSpeakable('Fin POV Chris', 'fr', 'transition') === 'Transition. Fin. point de vue Krisse',
+);
+check(
+  'scène et plan sans le mot Transition',
+  toSpeakable('INT. HALL - JOUR', 'fr', 'scene') === 'Intérieur. HALL. JOUR' &&
+    toSpeakable('PLAN LARGE', 'fr', 'shot') === 'PLAN LARGE',
+);
 check('plan FR : CAMÉRA SUBJECTIVE - CHRIS', toSpeakable('CAMÉRA SUBJECTIVE - CHRIS', 'fr', 'shot') === 'CAMÉRA SUBJECTIVE. Krisse');
 check('plan FR : PLAN LARGE inchangé', toSpeakable('PLAN LARGE', 'fr', 'shot') === 'PLAN LARGE');
-check('transition EN : deux-points retirés', toSpeakable('JUMP CUT TO:', 'en', 'transition') === 'JUMP CUT TO');
+check(
+  'transition EN : Transition. puis le nom, sans deux-points',
+  toSpeakable('JUMP CUT TO:', 'en', 'transition') === 'Transition. JUMP CUT TO',
+);
 
 // Phonèmes : les voix anciennes (table de 130 symboles) ne reçoivent que leurs ids.
 const oldVoiceMap: Record<string, number[]> = { _: [0], '^': [1], a: [14], e: [18], ɛ: [61], ʁ: [94] };
