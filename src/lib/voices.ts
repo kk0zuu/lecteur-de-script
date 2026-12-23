@@ -63,51 +63,7 @@ export const PIPER_VOICES: PiperVoice[] = [
   },
   { id: 'fr_FR-siwis-low', name: 'Siwis léger', lang: 'fr', size: '27 Mo', gender: 'f', age: 'adult', style: 'robotic' },
   { id: 'fr_FR-gilles-low', name: 'Gilles', lang: 'fr', size: '60 Mo', gender: 'm', age: 'old', style: 'veryRobotic' },
-  // Voix françaises supplémentaires (modèle MLS multi-locuteurs, 4 locuteurs + Miro + robots).
-  {
-    id: 'fr_FR-mls-medium-1474',
-    name: 'MLS 1474',
-    lang: 'fr',
-    size: '73 Mo',
-    gender: 'f',
-    age: 'adult',
-    style: 'natural',
-    modelId: 'fr_FR-mls-medium',
-    speakerId: 3,
-  },
-  {
-    id: 'fr_FR-mls-medium-12709',
-    name: 'MLS 12709',
-    lang: 'fr',
-    size: '73 Mo',
-    gender: 'f',
-    age: 'adult',
-    style: 'natural',
-    modelId: 'fr_FR-mls-medium',
-    speakerId: 4,
-  },
-  {
-    id: 'fr_FR-mls-medium-7423',
-    name: 'MLS 7423',
-    lang: 'fr',
-    size: '73 Mo',
-    gender: 'm',
-    age: 'adult',
-    style: 'natural',
-    modelId: 'fr_FR-mls-medium',
-    speakerId: 5,
-  },
-  {
-    id: 'fr_FR-mls-medium-9242',
-    name: 'MLS 9242',
-    lang: 'fr',
-    size: '73 Mo',
-    gender: 'm',
-    age: 'adult',
-    style: 'natural',
-    modelId: 'fr_FR-mls-medium',
-    speakerId: 6,
-  },
+  // Voix françaises supplémentaires (Miro + robots).
   {
     id: 'fr_FR-miro-medium',
     name: 'Miro',
@@ -169,15 +125,15 @@ export const PIPER_VOICES: PiperVoice[] = [
   { id: 'en_US-danny-low', name: 'Danny', lang: 'en', size: '60 Mo', gender: 'm', age: 'young', style: 'robotic' },
 ];
 
-/** Voix du narrateur des indications (scènes, plans, transitions) : Siwis léger en français. */
+/** Voix du narrateur des indications (scènes, plans, transitions) : Siwis en français. */
 export const DEFAULT_VOICE: Record<'fr' | 'en', string> = {
-  fr: 'fr_FR-siwis-low',
+  fr: 'fr_FR-siwis-medium',
   en: 'en_US-lessac-medium',
 };
 
-/** Voix du narrateur des actions : Siwis (voix naturelle) en français. */
+/** Voix du narrateur des actions : Pierre (voix d'homme naturelle) en français. */
 export const DEFAULT_ACTION_VOICE: Record<'fr' | 'en', string> = {
-  fr: 'fr_FR-siwis-medium',
+  fr: 'fr_FR-upmc-medium-pierre',
   en: 'en_US-ryan-medium',
 };
 

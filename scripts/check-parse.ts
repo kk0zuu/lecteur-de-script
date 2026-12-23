@@ -388,8 +388,12 @@ const assign = autoAssign(speakers, 'fr');
 check('narrateur et premier personnage ont des voix différentes', assign[NARRATOR].voiceId !== assign[parsed.characters[0]].voiceId);
 const assign2 = autoAssign([NARRATOR, NARRATOR_ACTIONS, ...parsed.characters], 'fr', { CHRIS: 'm', SOLEIL: 'f' });
 check('deux voix de narrateur différentes', assign2[NARRATOR].voiceId !== assign2[NARRATOR_ACTIONS].voiceId);
-check('narrateur des indications = Siwis léger par défaut', assign2[NARRATOR].voiceId === 'fr_FR-siwis-low');
-check('narrateur des actions = Siwis par défaut', assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-siwis-medium');
+check('narrateur des indications = Siwis par défaut', assign2[NARRATOR].voiceId === 'fr_FR-siwis-medium');
+check(
+  'narrateur des actions = Pierre par défaut',
+  assign2[NARRATOR_ACTIONS].voiceId === 'fr_FR-upmc-medium-pierre' &&
+    voiceById(assign2[NARRATOR_ACTIONS].voiceId)?.gender === 'm',
+);
 check(
   'personnages : voix naturelles organiques par défaut',
   parsed.characters.every((c) => {
@@ -448,26 +452,18 @@ check('Jessica = modèle UPMC, locuteur 0', voiceModel('fr_FR-upmc-medium').spea
 
 // Galerie des voix : catalogue étiqueté et filtres.
 check(
-  'MLS 1840 et MLS medium (locuteur 0) exclus du catalogue',
-  !PIPER_VOICES.some((v) => v.id === 'fr_FR-mls_1840-low' || v.id === 'fr_FR-mls-medium'),
+  'aucune voix MLS dans le catalogue',
+  !PIPER_VOICES.some((v) => /mls/i.test(v.id) || /mls/i.test(v.modelId ?? '') || /mls/i.test(v.name)),
 );
-check('catalogue FR : 13 voix, sans trou', voicesForLanguage('fr').length === 13);
+check('catalogue FR : 9 voix, sans trou', voicesForLanguage('fr').length === 9);
 check(
-  'assez de voix FR naturelles pour beaucoup de personnages',
-  voicesForLanguage('fr').filter(isNaturalVoice).length >= 9,
-);
-check(
-  'voix FR : au moins 6 femmes et 6 hommes',
-  voicesForLanguage('fr').filter((v) => v.gender === 'f').length >= 6 &&
-    voicesForLanguage('fr').filter((v) => v.gender === 'm').length >= 6,
+  'voix FR naturelles disponibles',
+  voicesForLanguage('fr').filter(isNaturalVoice).length >= 5,
 );
 check(
-  'MLS : les 4 locuteurs ont les bons identifiants',
-  voiceModel('fr_FR-mls-medium-1474').speakerId === 3 &&
-    voiceModel('fr_FR-mls-medium-1474').modelId === 'fr_FR-mls-medium' &&
-    voiceModel('fr_FR-mls-medium-12709').speakerId === 4 &&
-    voiceModel('fr_FR-mls-medium-7423').speakerId === 5 &&
-    voiceModel('fr_FR-mls-medium-9242').speakerId === 6,
+  'voix FR : au moins 4 femmes et 4 hommes',
+  voicesForLanguage('fr').filter((v) => v.gender === 'f').length >= 4 &&
+    voicesForLanguage('fr').filter((v) => v.gender === 'm').length >= 4,
 );
 check(
   'source personnalisée Miro',
@@ -575,7 +571,7 @@ check(
 check('pendant la lecture : dernière réplique → aucune voix à préparer', upcomingVoiceIds(preloadCues, 4, preloadMap, 'fr', 3).length === 0);
 check(
   'voix par défaut si un locuteur n’a pas de voix attribuée',
-  preloadVoiceIds([preloadCues[2]], {}, 'fr', 3).join(',') === 'fr_FR-siwis-low',
+  preloadVoiceIds([preloadCues[2]], {}, 'fr', 3).join(',') === 'fr_FR-siwis-medium',
 );
 check(
   'préchargement limité aux quelques répliques qui suivent',
