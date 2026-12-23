@@ -3,7 +3,7 @@ import { ImportScreen, type LangChoice } from './components/ImportScreen';
 import { ScriptScreen } from './components/ScriptScreen';
 import { usePlayer } from './hooks/usePlayer';
 import { extractPdf } from './lib/extractPdf';
-import { NARRATOR, NARRATOR_ACTIONS, isNarratorSpeaker, parseScript } from './lib/parse';
+import { NARRATOR, NARRATOR_ACTIONS, buildIntroCue, isNarratorSpeaker, parseScript } from './lib/parse';
 import { detectLanguage } from './lib/language';
 import { autoAssign, pickVoiceFor, type Gender, type VoiceSlot } from './lib/voices';
 import { detectGender } from './lib/gender';
@@ -60,18 +60,23 @@ export default function App() {
       }
 
       const language = choice === 'auto' ? detectLanguage(parsed.cues) : choice;
-      const title = file.name.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim();
+      // Page de garde : le narrateur des actions annonce titre, auteur et autres infos,
+      // puis marque une pause d'une seconde avant le script.
+      const intro = parsed.titlePage ? buildIntroCue(parsed.titlePage, language) : null;
+      const cues = intro ? [intro, ...parsed.cues] : parsed.cues;
+      const fileTitle = file.name.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim();
+      const title = parsed.titlePage?.title?.trim() || fileTitle;
       const newDoc: ScriptDoc = {
         title,
         fileName: file.name,
         language,
-        cues: parsed.cues,
+        cues,
         characters: parsed.characters,
       };
 
       player.stop();
-      setAssignments(autoAssign(orderedSpeakers(parsed.cues), language, detectGenders(parsed.cues)));
-      setCues(parsed.cues);
+      setAssignments(autoAssign(orderedSpeakers(cues), language, detectGenders(cues)));
+      setCues(cues);
       setDoc(newDoc);
     } catch (e) {
       setDoc(null);

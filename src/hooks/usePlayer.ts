@@ -230,6 +230,19 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     });
   }
 
+  /** Attente annulable : s'arrête si une autre lecture démarre ou si on stoppe. */
+  function waitFor(ms: number, gen: number): Promise<void> {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const timer = window.setInterval(() => {
+        if (gen !== genRef.current || Date.now() - started >= ms) {
+          window.clearInterval(timer);
+          resolve();
+        }
+      }, 40);
+    });
+  }
+
   function describeProgress(voiceId: string, p: PreviewProgress): string {
     const name = voiceName(voiceId);
     if (p.total > 0) {
@@ -312,6 +325,11 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
       }
 
       if (gen !== genRef.current) return;
+      // Pause éventuelle après la réplique (ex. 1 s après la page de garde).
+      if (cue.pauseAfter && cue.pauseAfter > 0) {
+        await waitFor(cue.pauseAfter, gen);
+        if (gen !== genRef.current) return;
+      }
       const next = nextReadableAfter(target);
       if (next === null) {
         setStatus('idle');

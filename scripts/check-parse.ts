@@ -3,7 +3,15 @@
 import { readFileSync } from 'node:fs';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { groupItemsIntoLines, type ExtractedPage, type TextItemLike } from '../src/lib/pdfLines';
-import { parseScript, isPageNumberText, NARRATOR, NARRATOR_ACTIONS } from '../src/lib/parse';
+import {
+  buildIntroCue,
+  extractTitlePage,
+  isPageNumberText,
+  looksLikeAuthorName,
+  parseScript,
+  NARRATOR,
+  NARRATOR_ACTIONS,
+} from '../src/lib/parse';
 import { detectLanguage } from '../src/lib/language';
 import {
   autoAssign,
@@ -204,7 +212,53 @@ check('MAMAN (H.C.) capté', bySpeaker('MAMAN').some((c) => c.text === 'Chris ! 
 check('ENTITÉ - DÉNI capté (sans suffixe)', bySpeaker('ENTITÉ - DÉNI').length === 1);
 check('FIG 1 et FIG 2 captés', bySpeaker('FIG 1').length === 1 && bySpeaker('FIG 2').length === 1);
 check('Alter Chris (ÉTOILE) reste une action', !parsed.characters.includes('Alter Chris'));
-check('générique centré muet (page de titre)', parsed.cues.slice(0, 3).every((c) => c.kind === 'title' && c.muted));
+// Page de garde : titre et auteur déduits, puis lus par le narrateur des actions.
+check('page de garde : titre détecté', parsed.titlePage?.title === 'Chris & Soleil');
+check('page de garde : auteur détecté sans mention « écrit par »', parsed.titlePage?.author === 'Ian GANDOU & Ethan MITRI');
+check('page de garde : autres informations gardées', parsed.titlePage?.other.join('|') === 'First Draft');
+const introFr = buildIntroCue(parsed.titlePage as NonNullable<typeof parsed.titlePage>, 'fr');
+check(
+  'intro lue par le narrateur des actions',
+  introFr.speaker === NARRATOR_ACTIONS && !introFr.muted && introFr.kind === 'narration',
+);
+check(
+  'intro : titre, Écrit par, auteur, puis autres infos',
+  introFr.text === 'Chris & Soleil. Écrit par Ian GANDOU & Ethan MITRI. First Draft',
+);
+check('intro : pause de 1 seconde avant le script', introFr.pauseAfter === 1000);
+const tpWritten = extractTitlePage(['Mon Film', 'Written by', 'John Doe', 'Version 2', 'contact@example.com']);
+check(
+  'page de garde avec « Written by »',
+  tpWritten?.title === 'Mon Film' && tpWritten.author === 'John Doe' && tpWritten.other.join('|') === 'Version 2|contact@example.com',
+);
+check(
+  'intro EN : Written by, puis les autres infos',
+  buildIntroCue(tpWritten as NonNullable<typeof tpWritten>, 'en').text ===
+    'Mon Film. Written by John Doe. Version 2. contact@example.com',
+);
+const tpSimple = extractTitlePage(['Mon Film', 'Jean Dupont']);
+check(
+  'page de garde sans mention : 2 lignes = titre + auteur',
+  tpSimple?.title === 'Mon Film' && tpSimple.author === 'Jean Dupont' && tpSimple.other.length === 0,
+);
+const tpInline = extractTitlePage(['Mon Film', 'Écrit par Jean Dupont', '2026']);
+check(
+  'page de garde : « Écrit par Jean Dupont » sur une ligne',
+  tpInline?.author === 'Jean Dupont' && tpInline.other.join('|') === '2026',
+);
+const tpNoAuthor = extractTitlePage(['Mon Film', 'First Draft', '06 12 34 56 78']);
+check(
+  'page de garde sans auteur : titre + autres infos',
+  tpNoAuthor?.author === undefined && tpNoAuthor?.other.join('|') === 'First Draft|06 12 34 56 78',
+);
+check(
+  'nom d’auteur : rejette version, date, contact',
+  looksLikeAuthorName('Jean Dupont') &&
+    looksLikeAuthorName('Ian GANDOU & Ethan MITRI') &&
+    !looksLikeAuthorName('First Draft') &&
+    !looksLikeAuthorName('contact@example.com') &&
+    !looksLikeAuthorName('Version 2'),
+);
 check("première réplique lue = CHRIS, pas le générique", parsed.cues.find((c) => !c.muted)?.speaker === 'CHRIS');
 check('Alter Chris (ÉTOILE) muet (en-tête centré)', parsed.cues.some((c) => c.kind === 'title' && c.text === 'Alter Chris (ÉTOILE)'));
 check('pas de numéro de page dans les répliques', !parsed.cues.some((c) => /^\d+\.?$/.test(c.text)));

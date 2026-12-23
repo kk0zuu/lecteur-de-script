@@ -79,32 +79,200 @@ function baseName(label: string): string {
   return b || label.trim();
 }
 
+/** Informations de la page de garde (titre, auteur, autres lignes). */
+export interface TitlePageInfo {
+  title: string;
+  author?: string;
+  /** Version, date, contact… dans l'ordre du document. */
+  other: string[];
+}
+
 export interface ParsedScript {
   cues: Cue[];
   characters: string[];
+  titlePage?: TitlePageInfo;
+}
+
+/** Ligne centrée dans la page (en-tête, page de garde). */
+function isCenteredLine(l: Line, left: number): boolean {
+  const centerRatio = (l.x0 + l.x1) / 2 / l.pageWidth;
+  return (
+    l.offset >= 90 &&
+    l.x1 <= l.pageWidth - left - 60 &&
+    Math.abs(centerRatio - 0.5) < 0.07 &&
+    l.text.length <= 80
+  );
+}
+
+/** « Written by », « Écrit par », « Scénario de »… ou ligne « by » / « par » seule. */
+const WRITTEN_BY_RE =
+  /^(?:written\s+by|writen\s+by|écrit\s+par|ecrit\s+par|un\s+scénario\s+de|scénario\s+de|scenario\s+de|un\s+film\s+de|créé\s+par|cree\s+par|created\s+by|auteur|author)\b[\s:.\-–—]*(.*)$/i;
+const BY_ONLY_RE = /^(?:by|par)[\s:.\-–—]*$/i;
+/** Mots qui indiquent une information de page de garde, pas un nom d'auteur. */
+const INFO_WORDS_RE =
+  /\b(draft|version|date|script|scénario|scenario|adaptation|based|episode|épisode|saison|season|copyright|tous droits|rights|story|histoire|idée|idea|réalisé|realise|directed|produced|produit|contact|adresse|address|tel|tél|mail|http|www|page)\b|©|@/i;
+const NAME_CONNECTORS = new Set(['et', 'and', 'de', 'da', 'van', 'von', 'la', 'le', 'du', 'des', 'the', 'of']);
+
+/** Vrai si la ligne ressemble à un nom d'auteur (un ou plusieurs noms, sans chiffres). */
+export function looksLikeAuthorName(line: string): boolean {
+  const t = line.trim();
+  if (!t || t.length > 70 || /\d/.test(t) || INFO_WORDS_RE.test(t)) return false;
+  const names = t.split(/\s*(?:&|\bet\b|\band\b)\s*/i).filter(Boolean);
+  if (names.length === 0) return false;
+  for (const name of names) {
+    const words = name.split(/[\s.]+/).filter(Boolean);
+    if (words.length === 0) return false;
+    const real = words.filter((w) => !NAME_CONNECTORS.has(w.toLowerCase()));
+    if (real.length === 0) return false;
+    for (const w of real) {
+      if (!/[A-ZÀ-ÖØ-Þ]/.test(w[0])) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Déduit titre, auteur et autres informations à partir des lignes de la page de garde :
+ * - si « Écrit par / Written by » est présent : lignes avant = titre, ligne suivante = auteur ;
+ * - sinon : première ligne = titre, première ligne qui ressemble à un nom = auteur ;
+ * - le reste = autres informations (version, date, contact…).
+ */
+export function extractTitlePage(lines: string[]): TitlePageInfo | undefined {
+  const items = lines.map((t) => t.trim()).filter(Boolean);
+  if (items.length === 0) return undefined;
+
+  let labelIdx = -1;
+  let inlineAuthor = '';
+  for (let i = 0; i < items.length; i++) {
+    const m = WRITTEN_BY_RE.exec(items[i]);
+    const only = i > 0 || items.length > 1 ? BY_ONLY_RE.test(items[i]) : false;
+    if (m) {
+      labelIdx = i;
+      inlineAuthor = (m[1] ?? '').trim();
+      break;
+    }
+    if (only) {
+      labelIdx = i;
+      inlineAuthor = '';
+      break;
+    }
+  }
+
+  if (labelIdx >= 0) {
+    const before = items.slice(0, labelIdx).filter((t) => !WRITTEN_BY_RE.test(t) && !BY_ONLY_RE.test(t));
+    const title = before.join(' ').trim() || items[0];
+    let author: string | undefined;
+    const other: string[] = [];
+    const after = items.slice(labelIdx + 1);
+    if (inlineAuthor) {
+      author = inlineAuthor;
+      other.push(...after);
+    } else if (after.length > 0) {
+      author = after[0];
+      other.push(...after.slice(1));
+    }
+    return {
+      title,
+      author,
+      other: other.filter((t) => !WRITTEN_BY_RE.test(t) && !BY_ONLY_RE.test(t)),
+    };
+  }
+
+  // Sans mention « écrit par » : titre = première ligne, auteur = premier nom trouvé ensuite.
+  const title = items[0];
+  let author: string | undefined;
+  const other: string[] = [];
+  for (let i = 1; i < items.length; i++) {
+    const t = items[i];
+    if (!author && looksLikeAuthorName(t)) author = t;
+    else other.push(t);
+  }
+  return { title, author, other };
+}
+
+/** Assemble deux morceaux de phrase pour la lecture (point entre les phrases). */
+function joinSentence(base: string, part: string): string {
+  const b = base.replace(/\s+/g, ' ').trim();
+  const p = part.replace(/\s+/g, ' ').trim();
+  if (!b) return p;
+  if (!p) return b;
+  return /[.!?…]$/.test(b) ? `${b} ${p}` : `${b}. ${p}`;
+}
+
+/**
+ * Réplique d'introduction lue par le narrateur des actions avant le script :
+ * « Titre. Écrit par Auteur. » puis les autres informations, et pause de 1 s.
+ */
+export function buildIntroCue(tp: TitlePageInfo, lang: 'fr' | 'en'): Cue {
+  const writtenBy = lang === 'fr' ? 'Écrit par' : 'Written by';
+  let text = tp.title.replace(/\s+/g, ' ').trim();
+  const author = tp.author?.replace(/\s+/g, ' ').trim();
+  if (author) text = joinSentence(text, `${writtenBy} ${author}`);
+  for (const line of tp.other) {
+    const t = line.replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '');
+    if (t) text = joinSentence(text, t);
+  }
+  return {
+    id: 'cue-intro',
+    kind: 'narration',
+    speaker: NARRATOR_ACTIONS,
+    label: NARRATOR_ACTIONS,
+    text,
+    page: 1,
+    muted: false,
+    pauseAfter: 1000,
+  };
 }
 
 export function parseScript(pages: ExtractedPage[]): ParsedScript {
   // 1. Aplatir les pages et retirer les numéros de page.
-  const all: Line[] = [];
+  const allLines: Line[] = [];
   for (const p of pages) {
     for (const l of p.lines) {
       const text = l.text.trim();
       if (!text) continue;
       // Numéro de page (en haut à droite, en bas à gauche… peu importe le côté) : muet.
       if (isPageNumberLine(text, l.y, p.height, l.size)) continue;
-      all.push({ text, x0: l.x0, x1: l.x1, page: p.page, pageWidth: p.width, height: p.height, offset: 0 });
+      allLines.push({ text, x0: l.x0, x1: l.x1, page: p.page, pageWidth: p.width, height: p.height, offset: 0 });
     }
   }
-  if (all.length === 0) return { cues: [], characters: [] };
+  if (allLines.length === 0) return { cues: [], characters: [] };
 
   // 2. Marge gauche = x0 le plus à gauche parmi les lignes d'une certaine longueur.
   let left = Infinity;
-  for (const l of all) {
+  for (const l of allLines) {
     if (l.text.length >= 12) left = Math.min(left, l.x0);
   }
-  if (!isFinite(left)) left = Math.min(...all.map((l) => l.x0));
-  for (const l of all) l.offset = Math.round(l.x0 - left);
+  if (!isFinite(left)) left = Math.min(...allLines.map((l) => l.x0));
+  for (const l of allLines) l.offset = Math.round(l.x0 - left);
+
+  // 2 bis. Page de garde : lignes du début de la première page avant le script.
+  let titlePage: TitlePageInfo | undefined;
+  let consumed = 0;
+  const firstPageNo = pages[0]?.page ?? 1;
+  const firstPageLines = allLines.filter((l) => l.page === firstPageNo);
+  if (firstPageLines.length > 0 && isCenteredLine(firstPageLines[0], left)) {
+    let boundary = -1;
+    for (let k = 0; k < firstPageLines.length; k++) {
+      const l = firstPageLines[k];
+      const startsScript =
+        (SCENE_RE.test(l.text) && l.offset < DIALOG_INDENT) ||
+        (isParenthetical(l.text) && l.offset >= DIALOG_INDENT) ||
+        (l.offset >= CHAR_INDENT && l.text.length <= SHORT_NAME_MAX && isAllCapsName(l.text) && k + 1 < firstPageLines.length && firstPageLines[k + 1].offset >= DIALOG_INDENT) ||
+        (l.text.length <= 60 && TRANSITION_RE.test(l.text) && !isCenteredLine(l, left)) ||
+        (l.x1 >= l.pageWidth - left - 14 && l.offset > 50 && !isCenteredLine(l, left));
+      if (startsScript) {
+        boundary = k;
+        break;
+      }
+    }
+    const count = boundary === -1 ? firstPageLines.length : boundary;
+    if (count > 0) {
+      titlePage = extractTitlePage(firstPageLines.slice(0, count).map((l) => l.text));
+      consumed = count;
+    }
+  }
+  const all = allLines.slice(consumed);
 
   const isRightAligned = (l: Line) => l.x1 >= l.pageWidth - left - 14 && l.offset > 50;
   const nextIndented = (i: number) => i + 1 < all.length && all[i + 1].offset >= DIALOG_INDENT;
@@ -179,14 +347,8 @@ export function parseScript(pages: ExtractedPage[]): ParsedScript {
       continue;
     }
 
-    // Ligne centrée (page de titre, en-tête de séquence) : muette.
-    const centerRatio = (l.x0 + l.x1) / 2 / l.pageWidth;
-    const isCentered =
-      l.offset >= 90 &&
-      l.x1 <= l.pageWidth - left - 60 &&
-      Math.abs(centerRatio - 0.5) < 0.07 &&
-      text.length <= 80;
-    if (isCentered) {
+    // Ligne centrée (en-tête de séquence) : muette.
+    if (isCenteredLine(l, left)) {
       push('title', NARRATOR, NARRATOR, text, l.page, true);
       i++;
       continue;
@@ -250,5 +412,5 @@ export function parseScript(pages: ExtractedPage[]): ParsedScript {
     if (c.kind === 'dialogue' && !c.muted && !characters.includes(c.speaker)) characters.push(c.speaker);
   }
 
-  return { cues, characters };
+  return { cues, characters, titlePage };
 }

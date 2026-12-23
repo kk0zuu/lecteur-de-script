@@ -19,6 +19,8 @@ export interface Cue {
   page: number;
   /** true = ligne muette (transition, indication de jeu). */
   muted: boolean;
+  /** Pause (en ms) après la lecture de cette réplique, avant la suivante. */
+  pauseAfter?: number;
 }
 
 export interface ScriptDoc {
