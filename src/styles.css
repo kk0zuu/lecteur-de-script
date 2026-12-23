@@ -1654,7 +1654,7 @@ textarea {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   column-gap: 24px;
   align-items: start;
-  margin: 4px 0 12px;
+  margin: 4px 11.76% 12px 17.65%;
 }
 
 .cue-dual .cue {
@@ -1678,6 +1678,7 @@ textarea {
 @media (max-width: 860px) {
   .cue-dual {
     column-gap: 12px;
+    margin: 4px 6% 12px 8%;
   }
 
   .cue-dual .cue-name {

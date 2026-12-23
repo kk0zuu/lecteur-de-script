@@ -378,6 +378,45 @@ check(
 );
 check('double dialogue : action avant conservée', dual.cues[1]?.text === 'Chris regarde la télévision.');
 check('script simple : aucun double dialogue', parsed.cues.every((c) => !c.overlapGroup));
+
+// Double dialogue réel : la colonne gauche commence au même bord que les actions.
+// Le bloc doit s'arrêter au titre de séquence suivant, sans avaler la suite du script.
+const dualRealPage: ExtractedPage = {
+  page: 1,
+  width: 612,
+  height: 792,
+  lines: [
+    { text: 'Chris regarde la télévision.', x0: 108, x1: 480, y: 700, size: 12 },
+    { text: 'VOIX DOCUMENTAIRE', x0: 190, x1: 310, y: 660, size: 12 },
+    { text: "(V.O.) (CONT'D)", x0: 190, x1: 298, y: 646, size: 12 },
+    { text: 'MAMAN (H.C.)', x0: 380, x1: 466, y: 660, size: 12 },
+    { text: 'En moyenne, une éclipse solaire', x0: 108, x1: 330, y: 630, size: 12 },
+    { text: 'Chris ! Vient voir.', x0: 330, x1: 430, y: 630, size: 12 },
+    { text: 'totale se produit sur Terre tous', x0: 108, x1: 330, y: 616, size: 12 },
+    { text: 'les 18 mois, et ne se reproduit au', x0: 108, x1: 330, y: 602, size: 12 },
+    { text: 'même endroit que tout les 375 ans-', x0: 108, x1: 330, y: 588, size: 12 },
+    { text: 'TITRE - "DÉNI"', x0: 108, x1: 220, y: 560, size: 12 },
+    { text: 'La voix du documentaire s’étouffe et se brouille', x0: 108, x1: 480, y: 540, size: 12 },
+    { text: 'jusqu’à devenir un bruit de fond.', x0: 108, x1: 340, y: 526, size: 12 },
+  ],
+};
+const dualReal = parseScript([dualRealPage]);
+const dualRealCues = dualReal.cues.filter((c) => c.overlapGroup);
+check(
+  'double dialogue réel : la colonne gauche s’arrête au bon endroit',
+  dualRealCues.length === 2 &&
+    dualRealCues[0]?.text ===
+      'En moyenne, une éclipse solaire totale se produit sur Terre tous les 18 mois, et ne se reproduit au même endroit que tout les 375 ans-',
+);
+check(
+  'double dialogue réel : le titre et l’action suivants ne sont pas avalés',
+  dualReal.cues.some((c) => c.kind === 'shot' && c.text === 'TITRE - "DÉNI"') &&
+    dualReal.cues.some((c) => c.kind === 'narration' && c.text.includes('La voix du documentaire s’étouffe')),
+);
+check(
+  'double dialogue réel : ordre action, double dialogue, titre, action',
+  dualReal.cues.map((c) => c.kind).join(',') === 'narration,dialogue,dialogue,shot,narration',
+);
 check('narrateur des actions présent', parsed.cues.some((c) => c.speaker === NARRATOR_ACTIONS && c.kind === 'narration' && !c.muted));
 check('narrateur des indications présent', parsed.cues.some((c) => c.speaker === NARRATOR && !c.muted));
 check('la première scène vient après la première réplique', parsed.cues.findIndex((c) => c.kind === 'scene') > parsed.cues.findIndex((c) => c.kind === 'dialogue'));

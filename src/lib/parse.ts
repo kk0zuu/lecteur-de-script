@@ -94,6 +94,13 @@ function findColumnBlocks(p: ExtractedPage, rightSide: boolean): SideBlock[] {
       const l = lines[k];
       if (Math.abs(l.x0 - dialogX) > 25) break;
       if (prevY !== null && prevY - l.y > 36) break;
+      const t = l.text.trim();
+      // Le texte de la colonne gauche s'arrête avant la gouttière : une ligne qui
+      // s'étend sur toute la largeur est la suite du script, pas le dialogue.
+      if (!rightSide && l.x1 > p.width * 0.56) break;
+      // Un titre de séquence, une scène ou un nom en majuscules marque la fin du bloc
+      // (ex. « TITRE - "DÉNI" » juste après le double dialogue).
+      if (dialogLines.length > 0 && (isPlanLine(t) || SCENE_RE.test(t) || TRANSITION_RE.test(t))) break;
       dialogLines.push(l);
       prevY = l.y;
       k++;
