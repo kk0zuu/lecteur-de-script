@@ -316,6 +316,67 @@ check(
   ['1.', '12', '- 7 -', 'Page 3', '3 / 12'].every((t) => isPageNumberText(t)) &&
     ['INT. HALL', '42 ans', '1998', 'FIN'].every((t) => !isPageNumberText(t)),
 );
+// Double dialogue : deux colonnes côte à côte, jouées en même temps.
+const splitItems: TextItemLike[] = [
+  { str: 'En moyenne, une éclipse', width: 120, transform: [12, 0, 0, 12, 180, 600] },
+  { str: 'Chris ! Vient voir.', width: 110, transform: [12, 0, 0, 12, 330, 600] },
+];
+const splitLines = groupItemsIntoLines(splitItems, 612, 792);
+check(
+  'deux colonnes sur une même ligne sont séparées',
+  splitLines.length === 2 &&
+    splitLines[0].text === 'En moyenne, une éclipse' &&
+    splitLines[1].text === 'Chris ! Vient voir.' &&
+    Math.abs(splitLines[0].y - splitLines[1].y) < 0.01 &&
+    splitLines[1].x0 === 330,
+);
+const dualPage: ExtractedPage = {
+  page: 1,
+  width: 612,
+  height: 792,
+  lines: [
+    { text: 'INT. SALON - JOUR', x0: 108, x1: 280, y: 700, size: 12 },
+    { text: 'Chris regarde la télévision.', x0: 108, x1: 330, y: 680, size: 12 },
+    { text: 'VOIX DOCUMENTAIRE', x0: 266, x1: 388, y: 640, size: 12 },
+    { text: "(V.O.) (CONT'D)", x0: 266, x1: 374, y: 626, size: 12 },
+    { text: 'MAMAN (H.C.)', x0: 430, x1: 516, y: 640, size: 12 },
+    { text: 'En moyenne, une éclipse', x0: 180, x1: 330, y: 612, size: 12 },
+    { text: 'Chris ! Vient voir.', x0: 330, x1: 440, y: 612, size: 12 },
+    { text: 'totale se produit sur Terre', x0: 180, x1: 330, y: 598, size: 12 },
+    { text: 'TITRE - "DÉNI"', x0: 108, x1: 220, y: 560, size: 12 },
+  ],
+};
+const dual = parseScript([dualPage]);
+const dualCues = dual.cues.filter((c) => c.overlapGroup);
+check('double dialogue : deux répliques groupées', dualCues.length === 2);
+check(
+  'double dialogue : mêmes groupe et volume 50 %',
+  !!dualCues[0]?.overlapGroup &&
+    dualCues[0].overlapGroup === dualCues[1]?.overlapGroup &&
+    dualCues[0].volume === 0.5 &&
+    dualCues[1]?.volume === 0.5,
+);
+check(
+  'double dialogue : voix, noms et textes',
+  dualCues[0]?.speaker === 'VOIX DOCUMENTAIRE' &&
+    dualCues[0]?.label === "VOIX DOCUMENTAIRE (V.O.) (CONT'D)" &&
+    dualCues[0]?.text === 'En moyenne, une éclipse totale se produit sur Terre' &&
+    dualCues[1]?.speaker === 'MAMAN' &&
+    dualCues[1]?.label === 'MAMAN (H.C.)' &&
+    dualCues[1]?.text === 'Chris ! Vient voir.',
+);
+check(
+  'double dialogue : placé au bon endroit dans le script',
+  dual.cues.map((c) => c.kind).join(',') === 'scene,narration,dialogue,dialogue,shot' &&
+    dual.cues[0].text === 'INT. SALON - JOUR' &&
+    dual.cues[4].text === 'TITRE - "DÉNI"',
+);
+check(
+  'double dialogue : les deux personnages sont détectés',
+  dual.characters.join('|') === 'VOIX DOCUMENTAIRE|MAMAN',
+);
+check('double dialogue : action avant conservée', dual.cues[1]?.text === 'Chris regarde la télévision.');
+check('script simple : aucun double dialogue', parsed.cues.every((c) => !c.overlapGroup));
 check('narrateur des actions présent', parsed.cues.some((c) => c.speaker === NARRATOR_ACTIONS && c.kind === 'narration' && !c.muted));
 check('narrateur des indications présent', parsed.cues.some((c) => c.speaker === NARRATOR && !c.muted));
 check('la première scène vient après la première réplique', parsed.cues.findIndex((c) => c.kind === 'scene') > parsed.cues.findIndex((c) => c.kind === 'dialogue'));

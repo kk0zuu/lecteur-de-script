@@ -499,6 +499,30 @@ textarea {
   color: var(--ink-4);
 }
 
+/* Curseur de volume discret, uniquement dans les blocs de double dialogue. */
+.cue-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font: 11px/1 var(--sans);
+  color: var(--ink-4);
+  user-select: none;
+}
+
+.cue-volume input[type='range'] {
+  width: 84px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--ink-2);
+  cursor: pointer;
+}
+
+.cue-volume-val {
+  min-width: 32px;
+  font-variant-numeric: tabular-nums;
+}
+
 .cue.is-active {
   background: var(--mark);
 }

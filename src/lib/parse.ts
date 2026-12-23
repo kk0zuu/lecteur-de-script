@@ -1,4 +1,4 @@
-import type { ExtractedPage } from './pdfLines';
+import type { ExtractedPage, PositionedLine } from './pdfLines';
 import type { Cue, CueKind } from './types';
 
 /** Narrateur des indications : scènes, plans, transitions. */
@@ -23,10 +23,132 @@ interface Line {
   text: string;
   x0: number;
   x1: number;
+  y: number;
   page: number;
   pageWidth: number;
   height: number;
   offset: number;
+}
+
+/** Bloc de double dialogue : deux répliques côte à côte, jouées en même temps. */
+interface SideBlock {
+  top: number;
+  bottom: number;
+  label: string;
+  speaker: string;
+  text: string;
+  lines: PositionedLine[];
+}
+
+interface DualBlock {
+  page: number;
+  top: number;
+  parts: SideBlock[];
+  lines: PositionedLine[];
+}
+
+/**
+ * Trouve les blocs de personnage d'une colonne (gauche ou droite) :
+ * un nom en majuscules, suivi d'un texte plus indenté à gauche que le nom.
+ */
+function findColumnBlocks(p: ExtractedPage, rightSide: boolean): SideBlock[] {
+  const splitX = p.width * 0.44;
+  const onSide = (x: number) => (rightSide ? x >= splitX : x < splitX);
+  const lines = p.lines
+    .filter((l) => l.text.trim() && onSide(l.x0))
+    .slice()
+    .sort((a, b) => b.y - a.y || a.x0 - b.x0);
+  const blocks: SideBlock[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const sp = lines[i];
+    const text = sp.text.trim();
+    const candidate = text.length <= SHORT_NAME_MAX && !isParenthetical(text) && isAllCapsName(text);
+    if (!candidate) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    let label = text;
+    const extra: PositionedLine[] = [sp];
+    while (j < lines.length && isParenthetical(lines[j].text) && Math.abs(lines[j].x0 - sp.x0) <= 25) {
+      label += ` ${lines[j].text.trim()}`;
+      extra.push(lines[j]);
+      j++;
+    }
+    if (j >= lines.length) {
+      i++;
+      continue;
+    }
+    const first = lines[j];
+    const dialogX = first.x0;
+    // Le dialogue commence plus à gauche que le nom du personnage.
+    if (sp.x0 - dialogX < 20) {
+      i++;
+      continue;
+    }
+    const dialogLines: PositionedLine[] = [];
+    let k = j;
+    let prevY: number | null = null;
+    while (k < lines.length) {
+      const l = lines[k];
+      if (Math.abs(l.x0 - dialogX) > 25) break;
+      if (prevY !== null && prevY - l.y > 36) break;
+      dialogLines.push(l);
+      prevY = l.y;
+      k++;
+    }
+    if (dialogLines.length === 0) {
+      i++;
+      continue;
+    }
+    const spoken = dialogLines
+      .map((l) => l.text.trim())
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    blocks.push({
+      top: sp.y,
+      bottom: dialogLines[dialogLines.length - 1].y,
+      label,
+      speaker: baseName(label),
+      text: spoken,
+      lines: [...extra, ...dialogLines],
+    });
+    i = k;
+  }
+  return blocks;
+}
+
+/** Détecte les doubles dialogues : deux blocs de personnages alignés côte à côte. */
+function detectDualBlocks(pages: ExtractedPage[]): { blocks: DualBlock[]; used: Set<PositionedLine> } {
+  const blocks: DualBlock[] = [];
+  const used = new Set<PositionedLine>();
+  for (const p of pages) {
+    const left = findColumnBlocks(p, false);
+    const right = findColumnBlocks(p, true);
+    if (left.length === 0 || right.length === 0) continue;
+    const taken = new Set<SideBlock>();
+    for (const lb of left) {
+      let best: SideBlock | null = null;
+      let bestDiff = Infinity;
+      for (const rb of right) {
+        if (taken.has(rb)) continue;
+        const diff = Math.abs(rb.top - lb.top);
+        if (diff <= 20 && diff < bestDiff) {
+          best = rb;
+          bestDiff = diff;
+        }
+      }
+      if (!best) continue;
+      taken.add(best);
+      const lines = [...lb.lines, ...best.lines];
+      for (const l of lines) used.add(l);
+      blocks.push({ page: p.page, top: Math.max(lb.top, best.top), parts: [lb, best], lines });
+    }
+  }
+  blocks.sort((a, b) => a.page - b.page || b.top - a.top);
+  return { blocks, used };
 }
 
 function stripParens(text: string): string {
@@ -225,7 +347,12 @@ export function buildIntroCue(tp: TitlePageInfo, lang: 'fr' | 'en'): Cue {
 }
 
 export function parseScript(pages: ExtractedPage[]): ParsedScript {
-  // 1. Aplatir les pages et retirer les numéros de page.
+  if (pages.every((p) => p.lines.every((l) => !l.text.trim()))) return { cues: [], characters: [] };
+
+  // 0. Repérer les doubles dialogues (deux colonnes côte à côte).
+  const { blocks: dualBlocks, used: dualLines } = detectDualBlocks(pages);
+
+  // 1. Aplatir les pages et retirer les numéros de page et les blocs de double dialogue.
   const allLines: Line[] = [];
   for (const p of pages) {
     for (const l of p.lines) {
@@ -233,17 +360,18 @@ export function parseScript(pages: ExtractedPage[]): ParsedScript {
       if (!text) continue;
       // Numéro de page (en haut à droite, en bas à gauche… peu importe le côté) : muet.
       if (isPageNumberLine(text, l.y, p.height, l.size)) continue;
-      allLines.push({ text, x0: l.x0, x1: l.x1, page: p.page, pageWidth: p.width, height: p.height, offset: 0 });
+      // Les lignes d'un double dialogue sont traitées à part.
+      if (dualLines.has(l)) continue;
+      allLines.push({ text, x0: l.x0, x1: l.x1, y: l.y, page: p.page, pageWidth: p.width, height: p.height, offset: 0 });
     }
   }
-  if (allLines.length === 0) return { cues: [], characters: [] };
 
   // 2. Marge gauche = x0 le plus à gauche parmi les lignes d'une certaine longueur.
   let left = Infinity;
   for (const l of allLines) {
     if (l.text.length >= 12) left = Math.min(left, l.x0);
   }
-  if (!isFinite(left)) left = Math.min(...allLines.map((l) => l.x0));
+  if (!isFinite(left)) left = allLines.length > 0 ? Math.min(...allLines.map((l) => l.x0)) : 0;
   for (const l of allLines) l.offset = Math.round(l.x0 - left);
 
   // 2 bis. Page de garde : lignes du début de la première page avant le script.
@@ -274,6 +402,8 @@ export function parseScript(pages: ExtractedPage[]): ParsedScript {
   }
   const all = allLines.slice(consumed);
 
+  // 2 ter. Les blocs de double dialogue sont insérés à leur place dans l'ordre du script.
+
   const isRightAligned = (l: Line) => l.x1 >= l.pageWidth - left - 14 && l.offset > 50;
   const nextIndented = (i: number) => i + 1 < all.length && all[i + 1].offset >= DIALOG_INDENT;
   const isTransition = (l: Line) =>
@@ -289,12 +419,39 @@ export function parseScript(pages: ExtractedPage[]): ParsedScript {
   const push = (kind: CueKind, speaker: string, label: string, text: string, page: number, muted: boolean) => {
     cues.push({ id: `cue-${id++}`, kind, speaker, label, text, page, muted });
   };
+  let dualIdx = 0;
+  const pushDual = (b: DualBlock) => {
+    const group = `dual-${b.page}-${Math.round(b.top)}`;
+    for (const part of b.parts) {
+      cues.push({
+        id: `cue-${id++}`,
+        kind: 'dialogue',
+        speaker: part.speaker,
+        label: part.label,
+        text: part.text,
+        page: b.page,
+        muted: false,
+        overlapGroup: group,
+        volume: 0.5,
+      });
+    }
+  };
+  const flushDualBefore = (page: number, y: number) => {
+    while (dualIdx < dualBlocks.length) {
+      const b = dualBlocks[dualIdx];
+      if (b.page < page || (b.page === page && b.top >= y)) {
+        pushDual(b);
+        dualIdx++;
+      } else break;
+    }
+  };
 
   // 3. Regrouper les lignes en répliques.
   let i = 0;
   while (i < all.length) {
     const l = all[i];
     const text = l.text;
+    flushDualBefore(l.page, l.y);
 
     if (isTransition(l)) {
       push('transition', NARRATOR, NARRATOR, text, l.page, false);
@@ -404,6 +561,11 @@ export function parseScript(pages: ExtractedPage[]): ParsedScript {
     }
     push('narration', NARRATOR_ACTIONS, NARRATOR_ACTIONS, action, l.page, false);
     i = j;
+  }
+
+  while (dualIdx < dualBlocks.length) {
+    pushDual(dualBlocks[dualIdx]);
+    dualIdx++;
   }
 
   // 4. Liste des personnages dans l'ordre d'apparition.

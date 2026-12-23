@@ -35,6 +35,12 @@ interface Props {
   onReset: () => void;
 }
 
+/** Volume d'une voix de double dialogue (0 à 1, 0,5 par défaut). */
+function clampVolume(v: number | undefined): number {
+  if (typeof v !== 'number' || Number.isNaN(v)) return 0.5;
+  return Math.min(1, Math.max(0, v));
+}
+
 /** Nom affiché dans la marge du script pour un locuteur. */
 function sideLabel(speaker: string): string {
   if (speaker === NARRATOR) return 'Narrateur · indications';
@@ -266,6 +272,24 @@ export function ScriptScreen({
               .filter(Boolean)
               .join(' ');
 
+            const volume = clampVolume(cue.volume);
+            const volumeControl =
+              cue.overlapGroup && !isMuted ? (
+                <label className="cue-volume" title={`Volume de ${cue.speaker} dans le double dialogue`}>
+                  <span>Volume</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(volume * 100)}
+                    aria-label={`Volume de ${cue.speaker}`}
+                    onChange={(e) => onUpdateCue(cue.id, { volume: Number(e.target.value) / 100 })}
+                  />
+                  <span className="cue-volume-val">{Math.round(volume * 100)} %</span>
+                </label>
+              ) : null;
+
             const body = editing ? (
               <div className="cue-editor">
                 <textarea
@@ -338,7 +362,10 @@ export function ScriptScreen({
                         </button>
                       )}
                     </div>
-                    <div className="cue-body">{body}</div>
+                    <div className="cue-body">
+                      {body}
+                      {volumeControl}
+                    </div>
                   </>
                 ) : (
                   <>
@@ -365,7 +392,10 @@ export function ScriptScreen({
                         </button>
                       )}
                     </div>
-                    <div className="cue-body">{body}</div>
+                    <div className="cue-body">
+                      {body}
+                      {volumeControl}
+                    </div>
                   </>
                 )}
               </article>

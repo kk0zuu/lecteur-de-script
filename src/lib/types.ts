@@ -21,6 +21,10 @@ export interface Cue {
   muted: boolean;
   /** Pause (en ms) après la lecture de cette réplique, avant la suivante. */
   pauseAfter?: number;
+  /** Double dialogue : identifiant commun aux répliques jouées en même temps. */
+  overlapGroup?: string;
+  /** Volume (0 à 1) de cette voix dans un double dialogue. Défaut : 0,5. */
+  volume?: number;
 }
 
 export interface ScriptDoc {

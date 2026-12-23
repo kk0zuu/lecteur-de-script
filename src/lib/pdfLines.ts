@@ -39,33 +39,53 @@ export function groupItemsIntoLines(items: TextItemLike[], _pageWidth: number, _
   }
 
   const lines: PositionedLine[] = [];
+  /** Écart horizontal (points) au-delà duquel deux textes sont dans deux colonnes. */
+  const COLUMN_GAP = 14;
 
   for (const row of rows) {
     row.items.sort((a, b) => a.transform[4] - b.transform[4]);
-    let text = '';
-    let prevEnd: number | null = null;
-    let x0 = Infinity;
-    let x1 = -Infinity;
 
+    // Deux colonnes côte à côte (double dialogue) : chaque colonne devient une ligne
+    // séparée, avec sa propre position horizontale.
+    const segments: TextItemLike[][] = [];
+    let current: TextItemLike[] = [];
+    let prevEnd: number | null = null;
     for (const item of row.items) {
       const x = item.transform[4];
       const w = item.width || 0;
-      if (prevEnd !== null && x - prevEnd > 1.2 && !text.endsWith(' ') && !item.str.startsWith(' ')) {
-        text += ' ';
+      if (prevEnd !== null && x - prevEnd > COLUMN_GAP && current.length > 0) {
+        segments.push(current);
+        current = [];
       }
-      text += item.str;
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x + w);
+      current.push(item);
       prevEnd = x + w;
     }
+    if (current.length > 0) segments.push(current);
 
     const first = row.items[0];
     const size = first.height || Math.abs(first.transform[3]) || Math.abs(first.transform[0]) || 12;
 
-    lines.push({ text: text.replace(/\s+/g, ' ').trim(), x0, x1, y: row.y, size });
+    for (const seg of segments) {
+      let text = '';
+      let padEnd: number | null = null;
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      for (const item of seg) {
+        const x = item.transform[4];
+        const w = item.width || 0;
+        if (padEnd !== null && x - padEnd > 1.2 && !text.endsWith(' ') && !item.str.startsWith(' ')) {
+          text += ' ';
+        }
+        text += item.str;
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x + w);
+        padEnd = x + w;
+      }
+      lines.push({ text: text.replace(/\s+/g, ' ').trim(), x0, x1, y: row.y, size });
+    }
   }
 
-  // De haut en bas.
-  lines.sort((a, b) => b.y - a.y);
+  // De haut en bas, puis de gauche à droite sur une même ligne.
+  lines.sort((a, b) => b.y - a.y || a.x0 - b.x0);
   return lines;
 }

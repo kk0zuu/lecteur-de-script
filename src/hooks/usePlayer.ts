@@ -93,7 +93,12 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
-  const endResolveRef = useRef<(() => void) | null>(null);
+  /** Pistes audio secondaires d'un double dialogue. */
+  const extraAudiosRef = useRef<HTMLAudioElement[]>([]);
+  /** Fonctions de fin des pistes en cours (appelées pour stopper/netoyer). */
+  const trackFinishRef = useRef<Set<() => void>>(new Set());
+  /** Piste audio associée à chaque réplique d'un double dialogue en cours. */
+  const groupAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const segmentCacheRef = useRef<Map<string, string>>(new Map());
   const segmentPromisesRef = useRef<Map<string, InflightSegment>>(new Map());
 
@@ -125,16 +130,41 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     return assignmentsRef.current[speaker]?.voiceId || defaultVoiceFor(speaker, langRef.current);
   }
 
+  /** Première réplique d'un groupe de double dialogue. */
+  function leadOfGroup(index: number): number {
+    const group = cuesRef.current[index]?.overlapGroup;
+    if (!group) return index;
+    let k = index;
+    while (k > 0 && cuesRef.current[k - 1].overlapGroup === group) k--;
+    return k;
+  }
+
+  /** Répliques lisibles d'un même double dialogue (ou la réplique seule). */
+  function groupMembers(leadIndex: number): Array<{ cue: Cue; index: number }> {
+    const cue = cuesRef.current[leadIndex];
+    if (!cue) return [];
+    const group = cue.overlapGroup;
+    if (!group) return isReadable(cue) ? [{ cue, index: leadIndex }] : [];
+    const out: Array<{ cue: Cue; index: number }> = [];
+    cuesRef.current.forEach((c, index) => {
+      if (c.overlapGroup === group && isReadable(c)) out.push({ cue: c, index });
+    });
+    return out;
+  }
+
   function nextReadableAfter(from: number): number | null {
+    const skipGroup = cuesRef.current[from]?.overlapGroup;
     for (let k = from + 1; k < cuesRef.current.length; k++) {
-      if (isReadable(cuesRef.current[k])) return k;
+      const c = cuesRef.current[k];
+      if (skipGroup && c.overlapGroup === skipGroup) continue;
+      if (isReadable(c)) return k;
     }
     return null;
   }
 
   function prevReadableBefore(from: number): number | null {
     for (let k = from - 1; k >= 0; k--) {
-      if (isReadable(cuesRef.current[k])) return k;
+      if (isReadable(cuesRef.current[k])) return leadOfGroup(k);
     }
     return null;
   }
@@ -191,38 +221,47 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     return promise;
   }
 
+  function allAudios(): HTMLAudioElement[] {
+    const out: HTMLAudioElement[] = [];
+    if (audioRef.current) out.push(audioRef.current);
+    for (const a of extraAudiosRef.current) out.push(a);
+    return out;
+  }
+
   function stopAudio() {
-    const a = audioRef.current;
-    if (a) {
+    for (const a of allAudios()) {
       a.onended = null;
       a.onerror = null;
       a.pause();
     }
-    const resolve = endResolveRef.current;
-    endResolveRef.current = null;
-    resolve?.();
+    const finishes = [...trackFinishRef.current];
+    trackFinishRef.current.clear();
+    for (const finish of finishes) finish();
+    extraAudiosRef.current = [];
+    groupAudioRef.current.clear();
   }
 
-  function playUrl(gen: number, url: string): Promise<void> {
+  function playUrl(gen: number, url: string, audio = getAudio(), volume = 1): Promise<void> {
     return new Promise((resolve) => {
       if (gen !== genRef.current) {
         resolve();
         return;
       }
-      const a = getAudio();
+      const a = audio;
       let done = false;
       const finish = () => {
         if (done) return;
         done = true;
-        if (endResolveRef.current === finish) endResolveRef.current = null;
+        trackFinishRef.current.delete(finish);
         a.onended = null;
         a.onerror = null;
         resolve();
       };
-      endResolveRef.current = finish;
+      trackFinishRef.current.add(finish);
       a.onended = finish;
       a.onerror = finish;
       a.src = url;
+      a.volume = clamp(volume, 0, 1);
       a.playbackRate = clamp(rateRef.current, 0.5, 2);
       a.preservesPitch = true;
       const started = a.play();
@@ -264,9 +303,15 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     }
   }
 
-  async function playCue(target: number, newNav = true): Promise<void> {
+  async function playCue(targetRaw: number, newNav = true): Promise<void> {
+    const target = leadOfGroup(targetRaw);
     const cue = cuesRef.current[target];
     if (!cue || !isReadable(cue)) return;
+
+    const members = groupMembers(target);
+    if (members.length === 0) return;
+    const isGroup = members.length > 1;
+    const lastIdx = Math.max(...members.map((m) => m.index));
 
     const gen = ++genRef.current;
     const token = newNav ? focusNew() : navRef.current;
@@ -277,52 +322,80 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     setStatus('loading');
     setNotice('Préparation de la voix…');
 
-    const voiceId = voiceFor(cue.speaker);
-    const segments = splitForSpeech(toSpeakable(cue.text, langRef.current, cue.kind), SEGMENT_LENGTH);
-    if (segments.length === 0) {
+    const tracks = members
+      .map(({ cue: m }) => ({
+        cue: m,
+        voiceId: voiceFor(m.speaker),
+        segments: splitForSpeech(toSpeakable(m.text, langRef.current, m.kind), SEGMENT_LENGTH),
+        volume: clamp(m.volume ?? 0.5, 0, 1),
+      }))
+      .filter((t) => t.segments.length > 0);
+    if (tracks.length === 0) {
       setStatus('idle');
       setNotice(null);
       return;
     }
 
     try {
-      // 1. Premier segment : peut télécharger la voix, avec progression.
-      const urls: Promise<string>[] = [
-        getSegmentUrl(segments[0], voiceId, {
-          token,
-          priority: 'high',
-          onProgress: (p) => {
-            if (gen === genRef.current) setNotice(describeProgress(voiceId, p));
-          },
-        }),
-      ];
-      // 2. Le reste de la réplique part tout de suite dans la file du worker,
-      //    qui le prépare pendant que le premier segment est lu.
-      for (let k = 1; k < segments.length; k++) {
-        urls.push(getSegmentUrl(segments[k], voiceId, { token, priority: 'high' }));
+      // 1. Synthèse : les premiers morceaux de chaque voix partent en premier,
+      //    puis les suivants en alternance, pour que les deux voix démarrent ensemble.
+      const urlsPerTrack: Promise<string>[][] = tracks.map(() => []);
+      const maxSegments = Math.max(...tracks.map((t) => t.segments.length));
+      for (let k = 0; k < maxSegments; k++) {
+        for (let ti = 0; ti < tracks.length; ti++) {
+          const t = tracks[ti];
+          if (k >= t.segments.length) continue;
+          const isFirst = ti === 0 && k === 0;
+          urlsPerTrack[ti][k] = getSegmentUrl(t.segments[k], t.voiceId, {
+            token,
+            priority: 'high',
+            ...(isFirst
+              ? {
+                  onProgress: (p) => {
+                    if (gen === genRef.current) setNotice(describeProgress(t.voiceId, p));
+                  },
+                }
+              : {}),
+          });
+        }
       }
-      // 3. Préparer en arrière-plan les voix des répliques qui suivent
-      //    (téléchargement + modèle), pendant que la réplique actuelle est lue.
-      for (const id of upcomingVoiceIds(cuesRef.current, target, assignmentsRef.current, langRef.current, 3)) {
+      // 2. Préparer en arrière-plan les voix des répliques qui suivent.
+      for (const id of upcomingVoiceIds(cuesRef.current, lastIdx, assignmentsRef.current, langRef.current, 3)) {
         void piper.preload(id).catch(() => undefined);
       }
-      // 4. Et derrière, le début de la réplique suivante, puis celle d'après.
-      const nextIdx = nextReadableAfter(target);
+      // 3. Et derrière, le début de la réplique suivante, puis celle d'après.
+      const nextIdx = nextReadableAfter(lastIdx);
       prefetchCue(nextIdx, token, PREFETCH_SEGMENTS);
       if (nextIdx !== null) prefetchCue(nextReadableAfter(nextIdx), token, 1);
 
+      const audios: HTMLAudioElement[] = tracks.map((t, ti) => {
+        if (!isGroup) return getAudio();
+        const a = ti === 0 ? getAudio() : new Audio();
+        a.preload = 'auto';
+        if (ti > 0) extraAudiosRef.current.push(a);
+        groupAudioRef.current.set(t.cue.id, a);
+        return a;
+      });
+
       let started = false;
-      for (let k = 0; k < segments.length; k++) {
-        if (gen !== genRef.current) return;
-        const url = await urls[k];
-        if (gen !== genRef.current) return;
-        if (!started) {
-          started = true;
-          setNotice(null);
-          setStatus('playing');
+      const playTrack = async (ti: number): Promise<void> => {
+        const t = tracks[ti];
+        const audio = audios[ti];
+        for (let k = 0; k < t.segments.length; k++) {
+          if (gen !== genRef.current) return;
+          const url = await urlsPerTrack[ti][k];
+          if (gen !== genRef.current) return;
+          if (!started) {
+            started = true;
+            setNotice(null);
+            setStatus('playing');
+          }
+          await playUrl(gen, url, audio, isGroup ? t.volume : 1);
         }
-        await playUrl(gen, url);
-      }
+      };
+      // Double dialogue : les pistes jouent en même temps ; sinon une seule piste.
+      await Promise.all(tracks.map((_, ti) => playTrack(ti)));
+      groupAudioRef.current.clear();
 
       if (gen !== genRef.current) return;
       // Pause éventuelle après la réplique (ex. 1 s après la page de garde).
@@ -330,7 +403,7 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
         await waitFor(cue.pauseAfter, gen);
         if (gen !== genRef.current) return;
       }
-      const next = nextReadableAfter(target);
+      const next = nextReadableAfter(lastIdx);
       if (next === null) {
         setStatus('idle');
         setIndex(null);
@@ -341,6 +414,7 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
       }
     } catch (e) {
       if (gen !== genRef.current) return;
+      groupAudioRef.current.clear();
       setNotice(null);
       setStatus('idle');
       setError(
@@ -358,30 +432,36 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     }
     const a = audioRef.current;
     if (statusRef.current === 'playing' && a) {
-      a.pause();
+      for (const au of allAudios()) au.pause();
       setStatus('paused');
       return;
     }
     if (statusRef.current === 'paused' && a) {
-      void a.play();
+      for (const au of allAudios()) {
+        const p = au.play();
+        if (p && typeof p.catch === 'function') p.catch(() => undefined);
+      }
       setStatus('playing');
       return;
     }
     const cur = indexRef.current;
-    const start = cur !== null && isReadable(cuesRef.current[cur]) ? cur : firstReadable();
+    const start = cur !== null && isReadable(cuesRef.current[cur]) ? leadOfGroup(cur) : firstReadable();
     if (start !== null) void playCue(start);
   }
 
   function pause(): void {
     if (statusRef.current === 'playing' && audioRef.current) {
-      audioRef.current.pause();
+      for (const au of allAudios()) au.pause();
       setStatus('paused');
     }
   }
 
   function resume(): void {
     if (statusRef.current === 'paused' && audioRef.current) {
-      void audioRef.current.play();
+      for (const au of allAudios()) {
+        const p = au.play();
+        if (p && typeof p.catch === 'function') p.catch(() => undefined);
+      }
       setStatus('playing');
     }
   }
@@ -420,7 +500,7 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
   function playFrom(position: number): void {
     const cur = cuesRef.current;
     let target: number | null = null;
-    if (cur[position] && isReadable(cur[position])) target = position;
+    if (cur[position] && isReadable(cur[position])) target = leadOfGroup(position);
     else target = nextReadableAfter(position);
     if (target === null) return;
     void playCue(target);
@@ -430,7 +510,7 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
     const r = clamp(Math.round(value * 100) / 100, 0.5, 2);
     rateRef.current = r;
     setRateState(r);
-    if (audioRef.current) audioRef.current.playbackRate = r;
+    for (const au of allAudios()) au.playbackRate = r;
   }
 
   async function playVoice(
@@ -503,6 +583,14 @@ export function usePlayer({ cues, assignments, lang }: PlayerOptions): Player {
       stop();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cues]);
+
+  // Double dialogue : le curseur de volume agit tout de suite sur la voix en cours.
+  useEffect(() => {
+    for (const [cueId, audio] of groupAudioRef.current) {
+      const c = cues.find((x) => x.id === cueId);
+      if (c) audio.volume = clamp(c.volume ?? 0.5, 0, 1);
+    }
   }, [cues]);
 
   // Dès l'import du script, préparer en arrière-plan les voix des premières répliques.
