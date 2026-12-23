@@ -222,8 +222,9 @@ check(
   introFr.speaker === NARRATOR_ACTIONS && !introFr.muted && introFr.kind === 'narration',
 );
 check(
-  'intro : titre, Écrit par, auteur, puis autres infos',
-  introFr.text === 'Chris & Soleil. Écrit par Ian GANDOU & Ethan MITRI. First Draft',
+  'intro : strictement le texte de la page de garde, sans rien ajouter',
+  introFr.text === 'Chris & Soleil. First Draft. Ian GANDOU & Ethan MITRI' &&
+    !introFr.text.includes('Écrit par'),
 );
 check('intro : pause de 1 seconde avant le script', introFr.pauseAfter === 1000);
 const tpWritten = extractTitlePage(['Mon Film', 'Written by', 'John Doe', 'Version 2', 'contact@example.com']);
@@ -232,7 +233,7 @@ check(
   tpWritten?.title === 'Mon Film' && tpWritten.author === 'John Doe' && tpWritten.other.join('|') === 'Version 2|contact@example.com',
 );
 check(
-  'intro EN : Written by, puis les autres infos',
+  'intro avec « Written by » écrit sur la page : lu tel quel',
   buildIntroCue(tpWritten as NonNullable<typeof tpWritten>, 'en').text ===
     'Mon Film. Written by John Doe. Version 2. contact@example.com',
 );

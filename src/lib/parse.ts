@@ -207,6 +207,8 @@ export interface TitlePageInfo {
   author?: string;
   /** Version, date, contact… dans l'ordre du document. */
   other: string[];
+  /** Toutes les lignes de la page de garde, dans l'ordre exact du document. */
+  lines?: string[];
 }
 
 export interface ParsedScript {
@@ -297,6 +299,7 @@ export function extractTitlePage(lines: string[]): TitlePageInfo | undefined {
       title,
       author,
       other: other.filter((t) => !WRITTEN_BY_RE.test(t) && !BY_ONLY_RE.test(t)),
+      lines: items,
     };
   }
 
@@ -309,7 +312,7 @@ export function extractTitlePage(lines: string[]): TitlePageInfo | undefined {
     if (!author && looksLikeAuthorName(t)) author = t;
     else other.push(t);
   }
-  return { title, author, other };
+  return { title, author, other, lines: items };
 }
 
 /** Assemble deux morceaux de phrase pour la lecture (point entre les phrases). */
@@ -323,17 +326,27 @@ function joinSentence(base: string, part: string): string {
 
 /**
  * Réplique d'introduction lue par le narrateur des actions avant le script :
- * « Titre. Écrit par Auteur. » puis les autres informations, et pause de 1 s.
+ * strictement le texte de la page de garde (titre, auteur, autres lignes),
+ * sans rien ajouter, puis pause de 1 s.
  */
-export function buildIntroCue(tp: TitlePageInfo, lang: 'fr' | 'en'): Cue {
-  const writtenBy = lang === 'fr' ? 'Écrit par' : 'Written by';
-  let text = tp.title.replace(/\s+/g, ' ').trim();
-  const author = tp.author?.replace(/\s+/g, ' ').trim();
-  if (author) text = joinSentence(text, `${writtenBy} ${author}`);
-  for (const line of tp.other) {
-    const t = line.replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '');
-    if (t) text = joinSentence(text, t);
+export function buildIntroCue(tp: TitlePageInfo, _lang: 'fr' | 'en' = 'fr'): Cue {
+  const lines = (tp.lines ?? [tp.title, ...(tp.author ? [tp.author] : []), ...tp.other])
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  let text = '';
+  for (const line of lines) {
+    const t = line.replace(/[.\s]+$/, '');
+    if (!t) continue;
+    if (!text) {
+      text = t;
+    } else if (/\b(?:written\s+by|by|écrit\s+par|ecrit\s+par|par)$/i.test(text)) {
+      // « Written by » / « Écrit par » : le nom suit sur la même phrase.
+      text = `${text} ${t}`;
+    } else {
+      text = joinSentence(text, t);
+    }
   }
+  if (!text) text = tp.title.replace(/\s+/g, ' ').trim();
   return {
     id: 'cue-intro',
     kind: 'narration',

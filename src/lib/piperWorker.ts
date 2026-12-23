@@ -295,7 +295,13 @@ async function synthesize(voiceId: string, text: string, onProgress?: (p: Progre
   const output = await session.run(feeds);
   const audio = output.output?.data as unknown as Float32Array | undefined;
   if (!audio || audio.length === 0) throw new Error('Audio vide.');
-  return encodeWav(audio, config.audio.sample_rate);
+  // Petit silence au début (inspiration) : le premier mot n'est jamais coupé
+  // par la latence de démarrage de la lecture audio.
+  const sampleRate = config.audio.sample_rate;
+  const leadSamples = Math.round(sampleRate * 0.2);
+  const padded = new Float32Array(audio.length + leadSamples);
+  padded.set(audio, leadSamples);
+  return encodeWav(padded, sampleRate);
 }
 
 // ---------- File d'attente ----------
