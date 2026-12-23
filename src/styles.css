@@ -1647,3 +1647,44 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+/* Double dialogue : les deux répliques sur la même ligne, côte à côte comme dans le PDF. */
+.cue-dual {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 24px;
+  align-items: start;
+  margin: 4px 0 12px;
+}
+
+.cue-dual .cue {
+  margin: 0;
+  min-width: 0;
+}
+
+.cue-dual .cue-name {
+  margin-left: 25%;
+}
+
+.cue-dual .cue--dialogue .cue-body {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.cue-dual .cue-volume input[type='range'] {
+  width: 66px;
+}
+
+@media (max-width: 860px) {
+  .cue-dual {
+    column-gap: 12px;
+  }
+
+  .cue-dual .cue-name {
+    margin-left: 0;
+  }
+
+  .cue-dual .cue-volume input[type='range'] {
+    width: 54px;
+  }
+}

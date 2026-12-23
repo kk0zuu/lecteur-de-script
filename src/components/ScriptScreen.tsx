@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Cue, ScriptDoc } from '../lib/types';
 import type { Player } from '../hooks/usePlayer';
 import type { VoiceSlot } from '../lib/voices';
@@ -207,6 +207,170 @@ export function ScriptScreen({
     setEditingId(null);
   };
 
+  const renderCue = (i: number) => {
+    const cue = cues[i];
+    const activeGroup = player.index !== null ? cues[player.index]?.overlapGroup : undefined;
+    const active = player.index === i || (!!cue.overlapGroup && cue.overlapGroup === activeGroup);
+    const isMuted = cue.muted;
+    const color = colorOf.get(cue.speaker) ?? '#101010';
+    const suffix = cue.kind === 'dialogue' ? cue.label.replace(cue.speaker, '').trim() : '';
+    const selected = isMuted ? '__muted__' : cue.speaker;
+    const editing = editingId === cue.id;
+    const isNamedDialogue = cue.kind === 'dialogue' && !isMuted;
+    const cls = ['cue', `cue--${cue.kind}`, isMuted ? 'is-muted' : '', active ? 'is-active' : '']
+      .filter(Boolean)
+      .join(' ');
+
+    const volume = clampVolume(cue.volume);
+    const volumeControl =
+      cue.overlapGroup && !isMuted ? (
+        <label className="cue-volume" title={`Volume de ${cue.speaker} dans le double dialogue`}>
+          <span>Volume</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round(volume * 100)}
+            aria-label={`Volume de ${cue.speaker}`}
+            onChange={(e) => onUpdateCue(cue.id, { volume: Number(e.target.value) / 100 })}
+          />
+          <span className="cue-volume-val">{Math.round(volume * 100)} %</span>
+        </label>
+      ) : null;
+
+    const body = editing ? (
+      <div className="cue-editor">
+        <textarea
+          autoFocus
+          value={draft}
+          rows={Math.max(2, Math.ceil(draft.length / 44))}
+          aria-label="Texte de la réplique"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitEdit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              commitEdit();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              setEditingId(null);
+            }
+          }}
+        />
+        <div className="cue-editor-actions">
+          <button
+            type="button"
+            className="btn btn-solid btn-small"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={commitEdit}
+          >
+            Enregistrer
+          </button>
+          <span>Entrée pour valider · Échap pour annuler</span>
+        </div>
+      </div>
+    ) : (
+      <p
+        className="cue-text"
+        onClick={() => seekToCue(i)}
+        onDoubleClick={() => startEdit(cue)}
+        title="Cliquer pour lire à partir d'ici · double-cliquer pour modifier"
+      >
+        {cue.text}
+      </p>
+    );
+
+    return (
+      <article
+        key={cue.id}
+        id={`cue-${cue.id}`}
+        className={cls}
+        style={{ ['--spk' as string]: color } as CSSProperties}
+      >
+        {isNamedDialogue ? (
+          <>
+            <div className="cue-name">
+              <SpeakerPick
+                variant="name"
+                value={cue.speaker}
+                display={cue.speaker}
+                characters={characters}
+                onChange={(v) => onChangeSpeaker(cue.id, v)}
+              />
+              {suffix && <span className="cue-suffix">{suffix}</span>}
+              {!editing && (
+                <button
+                  type="button"
+                  className="cue-edit"
+                  onClick={() => startEdit(cue)}
+                  title="Modifier le texte"
+                  aria-label="Modifier le texte de cette réplique"
+                >
+                  <PencilIcon width={14} height={14} />
+                </button>
+              )}
+            </div>
+            <div className="cue-body">
+              {body}
+              {volumeControl}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="cue-side">
+              <SpeakerPick
+                variant="side"
+                value={selected}
+                display={isMuted ? 'Muet' : sideLabel(cue.speaker)}
+                characters={characters}
+                onChange={(v) => onChangeSpeaker(cue.id, v)}
+              />
+              {isMuted && (cue.kind === 'dialogue' || cue.kind === 'narration') && (
+                <span className="cue-tag">muet</span>
+              )}
+              {!editing && (
+                <button
+                  type="button"
+                  className="cue-edit"
+                  onClick={() => startEdit(cue)}
+                  title="Modifier le texte"
+                  aria-label="Modifier le texte de cette réplique"
+                >
+                  <PencilIcon width={14} height={14} />
+                </button>
+              )}
+            </div>
+            <div className="cue-body">
+              {body}
+              {volumeControl}
+            </div>
+          </>
+        )}
+      </article>
+    );
+  };
+
+  // Les deux répliques d'un double dialogue sont affichées côte à côte, sur la même ligne.
+  const renderedCues: ReactNode[] = [];
+  for (let i = 0; i < cues.length; i++) {
+    const cue = cues[i];
+    if (cue.overlapGroup && i > 0 && cues[i - 1].overlapGroup === cue.overlapGroup) continue;
+    if (cue.overlapGroup) {
+      const members: number[] = [];
+      for (let k = 0; k < cues.length; k++) {
+        if (cues[k].overlapGroup === cue.overlapGroup) members.push(k);
+      }
+      renderedCues.push(
+        <div className="cue-dual" key={`dual-${cue.overlapGroup}`}>
+          {members.map((k) => renderCue(k))}
+        </div>,
+      );
+    } else {
+      renderedCues.push(renderCue(i));
+    }
+  }
+
   return (
     <div className="workspace">
       <header className="bar">
@@ -260,147 +424,7 @@ export function ScriptScreen({
             </p>
           )}
 
-          {cues.map((cue, i) => {
-            const active = player.index === i;
-            const isMuted = cue.muted;
-            const color = colorOf.get(cue.speaker) ?? '#101010';
-            const suffix = cue.kind === 'dialogue' ? cue.label.replace(cue.speaker, '').trim() : '';
-            const selected = isMuted ? '__muted__' : cue.speaker;
-            const editing = editingId === cue.id;
-            const isNamedDialogue = cue.kind === 'dialogue' && !isMuted;
-            const cls = ['cue', `cue--${cue.kind}`, isMuted ? 'is-muted' : '', active ? 'is-active' : '']
-              .filter(Boolean)
-              .join(' ');
-
-            const volume = clampVolume(cue.volume);
-            const volumeControl =
-              cue.overlapGroup && !isMuted ? (
-                <label className="cue-volume" title={`Volume de ${cue.speaker} dans le double dialogue`}>
-                  <span>Volume</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={Math.round(volume * 100)}
-                    aria-label={`Volume de ${cue.speaker}`}
-                    onChange={(e) => onUpdateCue(cue.id, { volume: Number(e.target.value) / 100 })}
-                  />
-                  <span className="cue-volume-val">{Math.round(volume * 100)} %</span>
-                </label>
-              ) : null;
-
-            const body = editing ? (
-              <div className="cue-editor">
-                <textarea
-                  autoFocus
-                  value={draft}
-                  rows={Math.max(2, Math.ceil(draft.length / 44))}
-                  aria-label="Texte de la réplique"
-                  onChange={(e) => setDraft(e.target.value)}
-                  onBlur={commitEdit}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      commitEdit();
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setEditingId(null);
-                    }
-                  }}
-                />
-                <div className="cue-editor-actions">
-                  <button
-                    type="button"
-                    className="btn btn-solid btn-small"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={commitEdit}
-                  >
-                    Enregistrer
-                  </button>
-                  <span>Entrée pour valider · Échap pour annuler</span>
-                </div>
-              </div>
-            ) : (
-              <p
-                className="cue-text"
-                onClick={() => seekToCue(i)}
-                onDoubleClick={() => startEdit(cue)}
-                title="Cliquer pour lire à partir d'ici · double-cliquer pour modifier"
-              >
-                {cue.text}
-              </p>
-            );
-
-            return (
-              <article
-                key={cue.id}
-                id={`cue-${cue.id}`}
-                className={cls}
-                style={{ ['--spk' as string]: color } as CSSProperties}
-              >
-                {isNamedDialogue ? (
-                  <>
-                    <div className="cue-name">
-                      <SpeakerPick
-                        variant="name"
-                        value={cue.speaker}
-                        display={cue.speaker}
-                        characters={characters}
-                        onChange={(v) => onChangeSpeaker(cue.id, v)}
-                      />
-                      {suffix && <span className="cue-suffix">{suffix}</span>}
-                      {!editing && (
-                        <button
-                          type="button"
-                          className="cue-edit"
-                          onClick={() => startEdit(cue)}
-                          title="Modifier le texte"
-                          aria-label="Modifier le texte de cette réplique"
-                        >
-                          <PencilIcon width={14} height={14} />
-                        </button>
-                      )}
-                    </div>
-                    <div className="cue-body">
-                      {body}
-                      {volumeControl}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="cue-side">
-                      <SpeakerPick
-                        variant="side"
-                        value={selected}
-                        display={isMuted ? 'Muet' : sideLabel(cue.speaker)}
-                        characters={characters}
-                        onChange={(v) => onChangeSpeaker(cue.id, v)}
-                      />
-                      {isMuted && (cue.kind === 'dialogue' || cue.kind === 'narration') && (
-                        <span className="cue-tag">muet</span>
-                      )}
-                      {!editing && (
-                        <button
-                          type="button"
-                          className="cue-edit"
-                          onClick={() => startEdit(cue)}
-                          title="Modifier le texte"
-                          aria-label="Modifier le texte de cette réplique"
-                        >
-                          <PencilIcon width={14} height={14} />
-                        </button>
-                      )}
-                    </div>
-                    <div className="cue-body">
-                      {body}
-                      {volumeControl}
-                    </div>
-                  </>
-                )}
-              </article>
-            );
-          })}
+          {renderedCues}
         </main>
       </div>
 
