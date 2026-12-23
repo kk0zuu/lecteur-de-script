@@ -26,6 +26,10 @@ export interface PiperVoice {
   modelId?: string;
   /** Locuteur dans un modèle multi-voix (UPMC : 0 = Jessica, 1 = Pierre). */
   speakerId?: number;
+  /** Dépôt Hugging Face d'un modèle communautaire (hors catalogue officiel). */
+  repo?: string;
+  /** Nom du fichier .onnx dans ce dépôt (sans extension). */
+  file?: string;
 }
 
 export const GENDER_LABELS: Record<Gender, string> = { f: 'Femme', m: 'Homme' };
@@ -59,6 +63,84 @@ export const PIPER_VOICES: PiperVoice[] = [
   },
   { id: 'fr_FR-siwis-low', name: 'Siwis léger', lang: 'fr', size: '27 Mo', gender: 'f', age: 'adult', style: 'robotic' },
   { id: 'fr_FR-gilles-low', name: 'Gilles', lang: 'fr', size: '60 Mo', gender: 'm', age: 'old', style: 'veryRobotic' },
+  // Voix françaises supplémentaires (modèle MLS multi-locuteurs, 4 locuteurs + Miro + robots).
+  {
+    id: 'fr_FR-mls-medium-1474',
+    name: 'MLS 1474',
+    lang: 'fr',
+    size: '73 Mo',
+    gender: 'f',
+    age: 'adult',
+    style: 'natural',
+    modelId: 'fr_FR-mls-medium',
+    speakerId: 3,
+  },
+  {
+    id: 'fr_FR-mls-medium-12709',
+    name: 'MLS 12709',
+    lang: 'fr',
+    size: '73 Mo',
+    gender: 'f',
+    age: 'adult',
+    style: 'natural',
+    modelId: 'fr_FR-mls-medium',
+    speakerId: 4,
+  },
+  {
+    id: 'fr_FR-mls-medium-7423',
+    name: 'MLS 7423',
+    lang: 'fr',
+    size: '73 Mo',
+    gender: 'm',
+    age: 'adult',
+    style: 'natural',
+    modelId: 'fr_FR-mls-medium',
+    speakerId: 5,
+  },
+  {
+    id: 'fr_FR-mls-medium-9242',
+    name: 'MLS 9242',
+    lang: 'fr',
+    size: '73 Mo',
+    gender: 'm',
+    age: 'adult',
+    style: 'natural',
+    modelId: 'fr_FR-mls-medium',
+    speakerId: 6,
+  },
+  {
+    id: 'fr_FR-miro-medium',
+    name: 'Miro',
+    lang: 'fr',
+    size: '61 Mo',
+    gender: 'm',
+    age: 'adult',
+    style: 'natural',
+    repo: 'OpenVoiceOS/pipertts_fr-FR_miro',
+    file: 'miro_fr-FR',
+  },
+  {
+    id: 'fr_FR-glados-medium',
+    name: 'GLaDOS',
+    lang: 'fr',
+    size: '61 Mo',
+    gender: 'f',
+    age: 'adult',
+    style: 'veryRobotic',
+    repo: 'fox3000foxy/piper-checkpoints-glados_p1_fr_clean',
+    file: 'glados_p1_fr_clean',
+  },
+  {
+    id: 'fr_FR-wheatley-medium',
+    name: 'Wheatley',
+    lang: 'fr',
+    size: '61 Mo',
+    gender: 'm',
+    age: 'adult',
+    style: 'veryRobotic',
+    repo: 'fox3000foxy/piper-checkpoints-wheatley-fr',
+    file: 'wheatley-fr',
+  },
 
   // Voix anglaises.
   { id: 'en_US-lessac-medium', name: 'Lessac', lang: 'en', size: '60 Mo', gender: 'f', age: 'adult', style: 'natural' },
@@ -110,6 +192,28 @@ export function voicesForLanguage(lang: 'fr' | 'en'): PiperVoice[] {
 /** Voix « naturelles organiques » : styles très naturel et naturel. */
 export function isNaturalVoice(v: PiperVoice): boolean {
   return v.style === 'veryNatural' || v.style === 'natural';
+}
+
+/**
+ * Source de téléchargement d'un modèle communautaire (repo Hugging Face + fichier).
+ * Renvoie null pour les modèles du catalogue officiel (lus via PATH_MAP).
+ */
+export function customModelSource(
+  modelId: string,
+): { baseName: string; onnxUrl: string; configUrl: string } | null {
+  const v = PIPER_VOICES.find((x) => (x.modelId ?? x.id) === modelId && x.repo && x.file);
+  if (!v || !v.repo || !v.file) return null;
+  const base = `https://huggingface.co/${v.repo}/resolve/main/${v.file}`;
+  return { baseName: v.file, onnxUrl: `${base}.onnx`, configUrl: `${base}.onnx.json` };
+}
+
+/** Identifiants des modèles communautaires du catalogue. */
+export function customModelIds(): string[] {
+  const ids = new Set<string>();
+  for (const v of PIPER_VOICES) {
+    if (v.repo && v.file) ids.add(v.modelId ?? v.id);
+  }
+  return [...ids];
 }
 
 /** Voix naturelles d'une langue (toutes les voix si aucune n'est classée naturelle). */

@@ -10,7 +10,7 @@ import * as tts from '@diffusionstudio/vits-web';
 import { HF_BASE, ONNX_BASE, PATH_MAP, WASM_BASE } from '@diffusionstudio/vits-web';
 import { createPiperPhonemize } from 'piper-phonemize';
 import * as ort from 'onnxruntime-web';
-import { voiceModel } from './voices';
+import { customModelIds, customModelSource, voiceModel } from './voices';
 import { filterKnownIds, type ModelPhonemeConfig } from './phonemeIds';
 
 interface Progress {
@@ -137,15 +137,18 @@ function getModel(modelId: string, onProgress?: (p: Progress) => void): Promise<
     return existing;
   }
 
+  const custom = customModelSource(modelId);
   const path = (PATH_MAP as Record<string, string | undefined>)[modelId];
-  if (!path) return Promise.reject(new Error(`Voix inconnue : ${modelId}`));
+  if (!custom && !path) return Promise.reject(new Error(`Voix inconnue : ${modelId}`));
 
   const promise = (async () => {
     setupOrt();
-    const baseName = path.split('/').pop() as string;
-    const cfgBlob = await getFile(`${baseName}.json`, `${HF_BASE}/${path}.json`);
+    const baseName = custom ? custom.baseName : (path as string).split('/').pop() as string;
+    const configUrl = custom ? custom.configUrl : `${HF_BASE}/${path}.json`;
+    const onnxUrl = custom ? custom.onnxUrl : `${HF_BASE}/${path}`;
+    const cfgBlob = await getFile(`${baseName}.json`, configUrl);
     const config = JSON.parse(await cfgBlob.text()) as ModelConfig;
-    const onnx = await getFile(baseName, `${HF_BASE}/${path}`, onProgress);
+    const onnx = await getFile(baseName, onnxUrl, onProgress);
     const session = await ort.InferenceSession.create(new Uint8Array(await onnx.arrayBuffer()));
     return { session, config };
   })();
@@ -254,6 +257,17 @@ function encodeWav(samples: Float32Array, sampleRate: number): Blob {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+/** Modèles déjà téléchargés : catalogue officiel + modèles communautaires (OPFS). */
+async function storedModels(): Promise<string[]> {
+  const all = new Set<string>((await tts.stored()) as string[]);
+  for (const modelId of customModelIds()) {
+    if (all.has(modelId)) continue;
+    const src = customModelSource(modelId);
+    if (src && (await readStoredFile(src.baseName))) all.add(modelId);
+  }
+  return [...all];
+}
+
 async function synthesize(voiceId: string, text: string, onProgress?: (p: Progress) => void): Promise<Blob> {
   const { modelId, speakerId } = voiceModel(voiceId);
   const { session, config } = await getModel(modelId, onProgress);
@@ -312,15 +326,19 @@ async function handle(msg: Exclude<InMsg, { type: 'focus' }>): Promise<void> {
   const { id } = msg;
   try {
     if (msg.type === 'stored') {
-      const ids = await tts.stored();
+      const ids = await storedModels();
       ctx.postMessage({ id, ok: true, stored: ids });
       return;
     }
     if (msg.type === 'download') {
-      const stored = (await tts.stored()) as string[];
+      const stored = await storedModels();
       const modelId = voiceModel(msg.voiceId).modelId;
       if (!stored.includes(modelId)) {
-        await tts.download(modelId as tts.VoiceId, throttledProgress(id));
+        if (customModelSource(modelId)) {
+          await getModel(modelId, throttledProgress(id));
+        } else {
+          await tts.download(modelId as tts.VoiceId, throttledProgress(id));
+        }
       }
       ctx.postMessage({ id, ok: true });
       return;

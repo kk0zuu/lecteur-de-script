@@ -7,7 +7,10 @@ import { parseScript, isPageNumberText, NARRATOR, NARRATOR_ACTIONS } from '../sr
 import { detectLanguage } from '../src/lib/language';
 import {
   autoAssign,
+  customModelIds,
+  customModelSource,
   filterVoices,
+  isNaturalVoice,
   PIPER_VOICES,
   suggestVoiceFilters,
   voiceById,
@@ -329,8 +332,41 @@ check('Pierre = modèle UPMC, locuteur 1', pierre.modelId === 'fr_FR-upmc-medium
 check('Jessica = modèle UPMC, locuteur 0', voiceModel('fr_FR-upmc-medium').speakerId === 0);
 
 // Galerie des voix : catalogue étiqueté et filtres.
-check('MLS 1840 exclu du catalogue', !PIPER_VOICES.some((v) => v.id.startsWith('fr_FR-mls')));
-check('catalogue FR : 6 voix, sans trou', voicesForLanguage('fr').length === 6);
+check(
+  'MLS 1840 et MLS medium (locuteur 0) exclus du catalogue',
+  !PIPER_VOICES.some((v) => v.id === 'fr_FR-mls_1840-low' || v.id === 'fr_FR-mls-medium'),
+);
+check('catalogue FR : 13 voix, sans trou', voicesForLanguage('fr').length === 13);
+check(
+  'assez de voix FR naturelles pour beaucoup de personnages',
+  voicesForLanguage('fr').filter(isNaturalVoice).length >= 9,
+);
+check(
+  'voix FR : au moins 6 femmes et 6 hommes',
+  voicesForLanguage('fr').filter((v) => v.gender === 'f').length >= 6 &&
+    voicesForLanguage('fr').filter((v) => v.gender === 'm').length >= 6,
+);
+check(
+  'MLS : les 4 locuteurs ont les bons identifiants',
+  voiceModel('fr_FR-mls-medium-1474').speakerId === 3 &&
+    voiceModel('fr_FR-mls-medium-1474').modelId === 'fr_FR-mls-medium' &&
+    voiceModel('fr_FR-mls-medium-12709').speakerId === 4 &&
+    voiceModel('fr_FR-mls-medium-7423').speakerId === 5 &&
+    voiceModel('fr_FR-mls-medium-9242').speakerId === 6,
+);
+check(
+  'source personnalisée Miro',
+  customModelSource('fr_FR-miro-medium')?.baseName === 'miro_fr-FR' &&
+    customModelSource('fr_FR-miro-medium')?.onnxUrl ===
+      'https://huggingface.co/OpenVoiceOS/pipertts_fr-FR_miro/resolve/main/miro_fr-FR.onnx' &&
+    customModelSource('fr_FR-miro-medium')?.configUrl ===
+      'https://huggingface.co/OpenVoiceOS/pipertts_fr-FR_miro/resolve/main/miro_fr-FR.onnx.json',
+);
+check(
+  'aucune source personnalisée pour le catalogue officiel',
+  customModelSource('fr_FR-siwis-medium') === null &&
+    customModelIds().length === PIPER_VOICES.filter((v) => v.repo && v.file && !v.modelId).length,
+);
 check('grande sélection EN', voicesForLanguage('en').length >= 20);
 check(
   'chaque voix a genre, âge et style valides',
@@ -342,8 +378,12 @@ check(
   ),
 );
 check(
-  'chaque modèle existe dans le catalogue Piper téléchargeable',
-  PIPER_VOICES.every((v) => Boolean((PATH_MAP as Record<string, string>)[voiceModel(v.id).modelId])),
+  'chaque modèle existe dans le catalogue Piper téléchargeable ou communautaire',
+  PIPER_VOICES.every(
+    (v) =>
+      Boolean((PATH_MAP as Record<string, string>)[voiceModel(v.id).modelId]) ||
+      customModelSource(voiceModel(v.id).modelId) !== null,
+  ),
 );
 check(
   'chaque tranche d’âge a des voix (FR et EN)',
